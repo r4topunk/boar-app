@@ -6,6 +6,9 @@ appId: ${APP_ID || "team.sopa.aoair"}
     visible: ${T_MENU}
     timeout: 60000
 - tapOn: ${T_MENU}
+- scrollUntilVisible:
+    element: ${T_SETTINGS}
+    optional: true
 - tapOn: ${T_SETTINGS}
 - scrollUntilVisible:
     element: ${T_RERUN}

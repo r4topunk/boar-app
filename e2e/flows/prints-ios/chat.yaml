@@ -69,11 +69,17 @@ appId: ${APP_ID || "team.sopa.aoair"}
     visible: ${T_MENU}
     timeout: 60000
 - tapOn: ${T_MENU}
-- tapOn: ${T_SETTINGS}
+# at AX sizes the drawer's Settings row sits below the recent chats
 - scrollUntilVisible:
-    element: ${T_ASSISTANT}
+    element: ${T_SETTINGS}
     optional: true
-- tapOn: ${T_ASSISTANT}
+- tapOn: ${T_SETTINGS}
+# the row reads "<Assistant>, <current value>"
+- scrollUntilVisible:
+    element: "${T_ASSISTANT}.*"
+    direction: UP
+    optional: true
+- tapOn: "${T_ASSISTANT}.*"
 - takeScreenshot: 12-settings-assistant_ios_${L}_${SHA}${SUF}
 - launchApp
 - extendedWaitUntil:
