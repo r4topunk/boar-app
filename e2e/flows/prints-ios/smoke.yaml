@@ -1,0 +1,27 @@
+# Launch smoke (UIScene check, iOS 27): the chat opens and answers one question. Models already seeded.
+appId: ${APP_ID || "team.sopa.aoair"}
+---
+- launchApp
+- tapOn:
+    text: ${T_OPEN}
+    optional: true
+- extendedWaitUntil:
+    visible: ${T_ASK}
+    timeout: 180000
+- takeScreenshot: smoke-chat-open
+- tapOn: ${T_ASK}
+- inputText: ${Q_MONSOON}
+- tapOn: ${T_SEND}
+- extendedWaitUntil:
+    notVisible: ${T_STOP}
+    timeout: 300000
+- runFlow:
+    when:
+      visible: ${T_ASK_MODEL}
+    commands:
+      - tapOn: ${T_ASK_MODEL}
+      - extendedWaitUntil:
+          notVisible: ${T_STOP}
+          timeout: 300000
+- hideKeyboard
+- takeScreenshot: smoke-answer
