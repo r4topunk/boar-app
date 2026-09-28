@@ -6,10 +6,10 @@ appId: ${APP_ID || "team.sopa.aoair"}
     text: ${T_OPEN}
     optional: true
 - extendedWaitUntil:
-    visible: ${T_ASK}
+    visible: ".*${T_ASK}"
     timeout: 180000
 - takeScreenshot: smoke-chat-open
-- tapOn: ${T_ASK}
+- tapOn: ".*${T_ASK}"
 - inputText: ${Q_MONSOON}
 - tapOn: ${T_SEND}
 - extendedWaitUntil:

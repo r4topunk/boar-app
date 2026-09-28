@@ -6,8 +6,8 @@
 # Per width: 01 splash (lossless simctl burst), then EN and PT on a fresh install each:
 #   02 03 (+04 via the Files picker) -> 05 06 07 09 12 11 -> 10 -> AX-XL pass (07 12 11, then 02 03), suffix _axxl.
 # 08 (model error) is not forced: PRINTS-v11 asks for the real OOM path only, so it stays UNKNOWN.
-# Models/places enter through the app's Files import when the picker cooperates; otherwise they are APFS
-# clones into Documents/ (no extra disk) and 04 is logged as not captured.
+# Models and places are APFS clones into Documents/ (no extra disk), made before the first launch so the app
+# opens on the chat; 04 (import progress) is not captured on iOS 27 (see the loop).
 # Out: ~/boar/ios-gui/prints/<sha>/<width>/ (PNG named <nn>-<screen>_ios_<en|pt>_<sha>[_axxl].png, run.log, device.txt).
 set -uo pipefail
 APP=${1:?BOAR.app}; SHA=${2:?sha}; WIDTHS=${3:-both}
@@ -82,15 +82,7 @@ seed_models() { # APFS clones into Documents/models (catalog filenames, src/mode
   cp -c "$M/bge-small-en-v1.5-q8_0.gguf" "$d/embedding.gguf"
   cp -c "$M/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf" "$d/qwen2.5-1.5b-instruct-q4km.gguf"
 }
-has_models() { [ -f "$(container)/Documents/models/qwen2.5-1.5b-instruct-q4km.gguf" ]; }
 seed_places() { local d; d="$(container)/Documents/poi"; mkdir -p "$d"; cp -c "$GAZ" "$d/world-places.sqlite"; cp -c "$TILE" "$d/$(basename "$TILE")"; }
-stage_files() { # clone the setup files into the simulator's Files "On My iPhone" (File Provider local storage)
-  local fps; fps=$(find "$HOME/Library/Developer/CoreSimulator/Devices/$DEV/data/Containers/Shared/AppGroup" -maxdepth 2 -type d -name "File Provider Storage" 2>/dev/null | head -1)
-  if [ -z "$fps" ]; then xcrun simctl launch "$DEV" com.apple.DocumentsApp >/dev/null 2>&1; sleep 6; xcrun simctl terminate "$DEV" com.apple.DocumentsApp 2>/dev/null
-    fps=$(find "$HOME/Library/Developer/CoreSimulator/Devices/$DEV/data/Containers/Shared/AppGroup" -maxdepth 2 -type d -name "File Provider Storage" 2>/dev/null | head -1); fi
-  [ -n "$fps" ] || { log "Files local storage not found: import via picker skipped"; return 1; }
-  cp -c "$M/bge-small-en-v1.5-q8_0.gguf" "$M/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf" "$D/corpus-standard.json" "$D/corpus-full.json" "$fps/"
-}
 flow() { # flow <file> <L> <extra env...>
   local f=$1 L=$2; shift 2
   local args=(-e APP_ID="$BUNDLE" -e L="$L" -e SHA="$SHA" -e SUF="" -e AX=0 -e SKIP_IMPORT=0 -e RERUN=0) kv
@@ -99,6 +91,7 @@ flow() { # flow <file> <L> <extra env...>
   local ts; ts=$(date +%s)
   (cd "$OUT" && "$MAESTRO" --device "$DEV" test "$FLOWS/$f" "${args[@]}" --test-output-dir "$OUT/maestro/$L-${f%.yaml}" >> "$OUT/maestro.out" 2>&1)
   local rc=$?; log "$L $f rc=$rc $(( $(date +%s) - ts ))s"
+  find "$OUT/maestro" -path '*takeScreenshot*' -name '[0-9][0-9]-*.png' -exec cp -p {} "$OUT/" \; 2>/dev/null
   [ $rc = 0 ] || grep -E "FAILED|not found|Assertion|Element" "$OUT/maestro.out" | tail -3 | tee -a "$ROOT/run.log"
   return $rc
 }
@@ -121,14 +114,14 @@ for W in $([ "$WIDTHS" = both ] && echo "375 390" || echo "$WIDTHS"); do
   for L in en pt; do
     [ "$(free_gb)" -ge "$FLOOR_GB" ] || { log "free $(free_gb) GB < floor: stop"; exit 1; }
     xcrun simctl ui "$DEV" content_size large
+    # 02 03 on a fresh install without models. 04 is not captured: the iOS 27 Files picker has no
+    # "Select" and does not list files copied into its storage from outside (UNKNOWN in the report).
     fresh_install
-    if stage_files; then flow setup.yaml "$L"; else flow setup.yaml "$L" SKIP_IMPORT=1; fi
-    if ! has_models; then
-      log "$L: models not imported through Files (04 not captured): fresh install + APFS clones"
-      fresh_install; xcrun simctl launch "$DEV" "$BUNDLE" >/dev/null; sleep 3; xcrun simctl terminate "$DEV" "$BUNDLE"
-      seed_models
-      [ "$L" = pt ] && flow lang-pt.yaml pt
-    fi
+    flow setup.yaml "$L" SKIP_IMPORT=1
+    # The wizard saves setupProgress on its first mount, and the app then reopens in setup even with
+    # every model on disk: clone the models in BEFORE the first launch, so the app opens on the chat.
+    fresh_install; seed_models
+    [ "$L" = pt ] && flow lang-pt.yaml pt
     flow chat.yaml "$L"
     seed_places; flow places.yaml "$L"
     xcrun simctl ui "$DEV" content_size accessibility-extra-large

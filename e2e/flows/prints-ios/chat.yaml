@@ -1,4 +1,5 @@
 # iOS prints v1.1: 05 06 07 09 12 11 (AX=1: only 07 12 11, the long-text screens).
+# iOS: the composer's accessibility label is "Question <placeholder>", so T_ASK is matched as ".*<placeholder>".
 # Models are already in Documents/models (Files import in setup.yaml, or APFS clones by the runner).
 # iOS has no back key: launchApp (stops the app first) brings the chat back between screens.
 appId: ${APP_ID || "team.sopa.aoair"}
@@ -8,7 +9,7 @@ appId: ${APP_ID || "team.sopa.aoair"}
     text: ${T_OPEN}
     optional: true
 - extendedWaitUntil:
-    visible: ${T_ASK}
+    visible: ".*${T_ASK}"
     timeout: 180000
 # AX pass: the app reopens the last conversation; start a new one so 07 shows only this answer.
 - runFlow:
@@ -18,14 +19,14 @@ appId: ${APP_ID || "team.sopa.aoair"}
       - tapOn: ${T_MENU}
       - tapOn: ${T_NEWCHAT}
       - extendedWaitUntil:
-          visible: ${T_ASK}
+          visible: ".*${T_ASK}"
           timeout: 30000
 - runFlow:
     when:
       true: ${AX != '1'}
     commands:
       - takeScreenshot: 05-chat-empty_ios_${L}_${SHA}${SUF}
-- tapOn: ${T_ASK}
+- tapOn: ".*${T_ASK}"
 - inputText: ${Q_MONSOON}
 - tapOn: ${T_SEND}
 - runFlow:
@@ -81,9 +82,9 @@ appId: ${APP_ID || "team.sopa.aoair"}
 - tapOn: ${T_MENU}
 - tapOn: ${T_NEWCHAT}
 - extendedWaitUntil:
-    visible: ${T_ASK}
+    visible: ".*${T_ASK}"
     timeout: 30000
-- tapOn: ${T_ASK}
+- tapOn: ".*${T_ASK}"
 - inputText: ${Q_DECLINE}
 - tapOn: ${T_SEND}
 - extendedWaitUntil:
