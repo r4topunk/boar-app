@@ -1,0 +1,20 @@
+# iOS prints v1.1: 10 (places). The Rome tile + world gazetteer are already in Documents/poi/ (runner).
+appId: ${APP_ID || "team.sopa.aoair"}
+---
+- launchApp
+- extendedWaitUntil:
+    visible: ${T_MENU}
+    timeout: 60000
+- tapOn: ${T_MENU}
+- tapOn: ${T_NEWCHAT}
+- extendedWaitUntil:
+    visible: ${T_ASK}
+    timeout: 30000
+- tapOn: ${T_ASK}
+- inputText: ${Q_PLACES}
+- tapOn: ${T_SEND}
+- extendedWaitUntil:
+    notVisible: ${T_STOP}
+    timeout: 300000
+- hideKeyboard
+- takeScreenshot: 10-places_ios_${L}_${SHA}${SUF}

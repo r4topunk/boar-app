@@ -1,0 +1,17 @@
+# AX pass: Settings > Run setup again, then setup.yaml's 02 + 03 (no import).
+appId: ${APP_ID || "team.sopa.aoair"}
+---
+- launchApp
+- extendedWaitUntil:
+    visible: ${T_MENU}
+    timeout: 60000
+- tapOn: ${T_MENU}
+- tapOn: ${T_SETTINGS}
+- scrollUntilVisible:
+    element: ${T_RERUN}
+- tapOn: ${T_RERUN}
+- runFlow:
+    file: setup.yaml
+    env:
+      RERUN: "1"
+      SKIP_IMPORT: "1"

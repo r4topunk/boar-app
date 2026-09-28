@@ -1,0 +1,93 @@
+# iOS prints v1.1: 05 06 07 09 12 11 (AX=1: only 07 12 11, the long-text screens).
+# Models are already in Documents/models (Files import in setup.yaml, or APFS clones by the runner).
+# iOS has no back key: launchApp (stops the app first) brings the chat back between screens.
+appId: ${APP_ID || "team.sopa.aoair"}
+---
+- launchApp
+- tapOn:
+    text: ${T_OPEN}
+    optional: true
+- extendedWaitUntil:
+    visible: ${T_ASK}
+    timeout: 180000
+# AX pass: the app reopens the last conversation; start a new one so 07 shows only this answer.
+- runFlow:
+    when:
+      true: ${AX == '1'}
+    commands:
+      - tapOn: ${T_MENU}
+      - tapOn: ${T_NEWCHAT}
+      - extendedWaitUntil:
+          visible: ${T_ASK}
+          timeout: 30000
+- runFlow:
+    when:
+      true: ${AX != '1'}
+    commands:
+      - takeScreenshot: 05-chat-empty_ios_${L}_${SHA}${SUF}
+- tapOn: ${T_ASK}
+- inputText: ${Q_MONSOON}
+- tapOn: ${T_SEND}
+- runFlow:
+    when:
+      true: ${AX != '1'}
+    commands:
+      - takeScreenshot: 06-chat-generating_ios_${L}_${SHA}${SUF}_a
+      - takeScreenshot: 06-chat-generating_ios_${L}_${SHA}${SUF}_b
+- extendedWaitUntil:
+    notVisible: ${T_STOP}
+    timeout: 300000
+# The quick answer (source passage) can land first; "Answer with AI", when offered, starts the model.
+- runFlow:
+    when:
+      visible: ${T_ASK_MODEL}
+    commands:
+      - takeScreenshot: 07-chat-answer_ios_${L}_${SHA}${SUF}_quick
+      - tapOn: ${T_ASK_MODEL}
+      - runFlow:
+          when:
+            true: ${AX != '1'}
+          commands:
+            - takeScreenshot: 06-chat-generating_ios_${L}_${SHA}${SUF}_c
+            - takeScreenshot: 06-chat-generating_ios_${L}_${SHA}${SUF}_d
+      - extendedWaitUntil:
+          notVisible: ${T_STOP}
+          timeout: 300000
+- hideKeyboard
+- takeScreenshot: 07-chat-answer_ios_${L}_${SHA}${SUF}
+- runFlow:
+    when:
+      true: ${AX != '1'}
+    commands:
+      - tapOn:
+          text: "${T_SOURCE1}.*"
+          optional: true
+      - takeScreenshot: 09-chat-source-open_ios_${L}_${SHA}${SUF}
+- launchApp
+- extendedWaitUntil:
+    visible: ${T_MENU}
+    timeout: 60000
+- tapOn: ${T_MENU}
+- tapOn: ${T_SETTINGS}
+- scrollUntilVisible:
+    element: ${T_ASSISTANT}
+    optional: true
+- tapOn: ${T_ASSISTANT}
+- takeScreenshot: 12-settings-assistant_ios_${L}_${SHA}${SUF}
+- launchApp
+- extendedWaitUntil:
+    visible: ${T_MENU}
+    timeout: 60000
+- tapOn: ${T_MENU}
+- tapOn: ${T_NEWCHAT}
+- extendedWaitUntil:
+    visible: ${T_ASK}
+    timeout: 30000
+- tapOn: ${T_ASK}
+- inputText: ${Q_DECLINE}
+- tapOn: ${T_SEND}
+- extendedWaitUntil:
+    notVisible: ${T_STOP}
+    timeout: 300000
+- hideKeyboard
+- takeScreenshot: 11-honest-decline_ios_${L}_${SHA}${SUF}

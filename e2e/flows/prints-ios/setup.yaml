@@ -1,0 +1,56 @@
+# iOS prints v1.1 (review/ui-qa/finish/PRINTS-v11.md): 02 + 03 (+ 04 when the Files picker cooperates).
+# Run by scripts/ios-prints-v11.sh on a fresh install. Env: L (en|pt), SHA, SUF ("" or "_axxl"), SKIP_IMPORT, T_*.
+# PT: step 1 picks "Português" (the app language, not the system's).
+# RERUN=1: reached from Settings > Run setup again (AX pass) instead of a fresh launch.
+appId: ${APP_ID || "team.sopa.aoair"}
+---
+- runFlow:
+    when:
+      true: ${RERUN != '1'}
+    commands:
+      - launchApp
+- runFlow:
+    when:
+      true: ${L == 'pt' && RERUN != '1'}
+    commands:
+      - tapOn: "Português"
+- extendedWaitUntil:
+    visible: ${T_START}
+    timeout: 60000
+- takeScreenshot: 02-setup1-language_ios_${L}_${SHA}${SUF}
+- tapOn: ${T_START}
+- tapOn:
+    text: "${T_ESSENTIAL}, .*"
+- takeScreenshot: 03-setup2-model_ios_${L}_${SHA}${SUF}
+- runFlow:
+    when:
+      true: ${SKIP_IMPORT != '1'}
+    commands:
+      - scrollUntilVisible:
+          element: ${T_CONTINUE}
+      - tapOn: ${T_CONTINUE}
+      - assertVisible: ${T_IMPORT_TITLE}
+      - tapOn: ${T_PICK}
+      # The system Files picker: the files were cloned into "On My iPhone" by the runner.
+      - tapOn:
+          text: "Browse"
+          optional: true
+      - tapOn:
+          text: "On My iPhone"
+      - tapOn: "Select"
+      - tapOn: "bge-small-en-v1.5-q8_0"
+      - tapOn: "Qwen2.5-1.5B-Instruct-Q4_K_M"
+      - tapOn: "corpus-standard"
+      - tapOn: "corpus-full"
+      - tapOn: "Open"
+      # 35-50 % of the import; best effort (the hierarchy is polled about once a second)
+      - extendedWaitUntil:
+          visible:
+            text: ".*\\b(3[5-9]|4[0-9]|50) ?%.*"
+          timeout: 600000
+          optional: true
+      - takeScreenshot: 04-setup3-download_ios_${L}_${SHA}${SUF}
+      - extendedWaitUntil:
+          visible: ${T_DONE}
+          timeout: 900000
+      - tapOn: ${T_OPEN}

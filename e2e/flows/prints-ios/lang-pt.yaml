@@ -1,0 +1,14 @@
+# Fallback when setup did not run through the Files import: switch the app to Portuguese in
+# Settings > Language (the in-app setting, as PRINTS-v11 asks), before chat.yaml runs in PT.
+appId: ${APP_ID || "team.sopa.aoair"}
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Open menu"
+    timeout: 180000
+- tapOn: "Open menu"
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Language"
+- tapOn: "Language"
+- tapOn: "Português"
