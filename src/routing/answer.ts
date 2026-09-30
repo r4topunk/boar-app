@@ -1083,6 +1083,8 @@ export function createAnswerer(deps: AnswerDeps) {
             () => stopRequested,
             {
               retrieveK: gen.retrieveK,
+              // Experiment knob (no UI): the synthesis also reads the top sources, not only the sub-answers.
+              ...(settings.synthesisSources ? { synthesisSources: true } : {}),
               // A Portuguese question gets a Portuguese answer here too: every multi-pass prompt was English
               // and none said which language to answer in, so the synthesis followed the English sources.
               ...(pt ? { answerLanguage: PT_ANSWER_LANGUAGE } : {}),

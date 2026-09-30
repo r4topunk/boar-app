@@ -51,6 +51,8 @@ export interface ResearchResult {
 const STAGE_TIMEOUT_MS = 120_000;
 /** Per-sub-question context budget: three of these plus the synthesis still prefill fast. */
 const SUB_QUESTION_CONTEXT_TOKENS = 600;
+/** Source budget for the synthesis when synthesisSources is on: fits a 2048 context next to 3 sub-answers and the reply. */
+const SYNTHESIS_SOURCE_TOKENS = 350;
 
 export interface ResearchOptions {
   /** Chunks retrieved per sub-question (default 6, compressed to SUB_QUESTION_CONTEXT_TOKENS). */
@@ -58,16 +60,21 @@ export interface ResearchOptions {
   /** Called once all sources are known (before synthesis), with the final numbered list. */
   onSources?: (sources: RetrievedChunk[]) => void;
   /**
-   * Called after each sub-question's retrieval and topic filter, before its generation, with the
-   * numbered list so far, only when it grew. Each list extends the previous one (mergeSources keeps
-   * first-seen order), so a source's number never changes; the last one equals what onSources gets.
+   * Experiment (answer settings synthesisSources): the synthesis also reads the top sources, compressed to
+   * SYNTHESIS_SOURCE_TOKENS against the original question, numbered as the sub-answers cite them.
    */
+  synthesisSources?: boolean;
   /**
    * The answer's language line (src/routing/context.ts PT_ANSWER_LANGUAGE for a Portuguese question), after the
    * synthesis input as the single-pass prompt puts it after the question. Only the synthesis gets it: the
    * sub-questions stay as the decomposition writes them (usually English, which matches the English sources).
    */
   answerLanguage?: string;
+  /**
+   * Called after each sub-question's retrieval and topic filter, before its generation, with the
+   * numbered list so far, only when it grew. Each list extends the previous one (mergeSources keeps
+   * first-seen order), so a source's number never changes; the last one equals what onSources gets.
+   */
   onPartialSources?: (sources: RetrievedChunk[], progress: { subQuestionIndex: number; subQuestionCount: number }) => void;
 }
 
@@ -138,7 +145,8 @@ async function synthesize(
   maxTokens: number,
   onToken: (piece: string) => void,
   onTimeout: () => void,
-  answerLanguage?: string
+  answerLanguage?: string,
+  sourcesBlock?: string
 ): Promise<string> {
   const perspectives = subResults
     .map((r, i) => `Perspective ${i + 1} (${r.subQuestion}):\n${r.answer}`)
@@ -146,9 +154,13 @@ async function synthesize(
   const system =
     `${instructionOf(systemPrompt)} You are synthesizing multiple research perspectives into one answer. ` +
     `Compare them, reconcile any conflicts, and write one unified, well-reasoned answer. ` +
+    (sourcesBlock
+      ? `The sources are the ground truth: where a perspective disagrees with them, follow the sources. `
+      : "") +
     `Keep the source numbers exactly as the perspectives cite them, like [3]; do not renumber or invent sources.`;
   const language = answerLanguage?.trim() ? `\n\n(${answerLanguage.trim()})` : "";
-  return generateStage(system, `Original question: ${originalQuery}\n\n${perspectives}${language}`, {
+  const sources = sourcesBlock ? `Sources:\n${sourcesBlock}\n\n` : "";
+  return generateStage(system, `${sources}Original question: ${originalQuery}\n\n${perspectives}${language}`, {
     nPredict: maxTokens,
     temperature: 0.6,
     onToken,
@@ -213,6 +225,12 @@ export async function runDeepResearch(
   // setting, same as a normal single-pass reply — the sub-question research
   // passes above use their own smaller fixed budgets since they're
   // intermediate working material, not what the user reads.
+  let sourcesBlock: string | undefined;
+  if (options.synthesisSources && allChunks.length) {
+    // keptIndices point into allChunks, whose order is the global numbering the sub-answers cite.
+    const top = compressContext(query, allChunks, { tokenBudget: SYNTHESIS_SOURCE_TOKENS });
+    sourcesBlock = numberedContext(top.chunks, top.keptIndices);
+  }
   const answer = await synthesize(
     query,
     subResults,
@@ -220,7 +238,8 @@ export async function runDeepResearch(
     maxTokens,
     onToken ?? (() => {}),
     markTimedOut,
-    options.answerLanguage
+    options.answerLanguage,
+    sourcesBlock
   );
 
   return { answer, subQuestions, citations: allChunks, timedOut };
