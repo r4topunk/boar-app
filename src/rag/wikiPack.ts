@@ -185,6 +185,24 @@ export function sectionKind(section: string): "action" | "action-sub" | "backgro
 
 const TRAVEL_INTENT = /\b(visit|visiting|things to (see|do)|what (can|should) (i|we) (see|do)|see and do|travel|trip|get (to|there|around)|getting (to|around)|stay|hotel|hostel|eat|restaurants?|sights?|tourists?|itinerary|by (train|bus|car|ferry)|airport)\b/i;
 
+/**
+ * Concepts a question names in words its answer's article doesn't use: "Which signature algorithms are quantum
+ * resistant?" never reaches the chunks that list ML-DSA / SLH-DSA / FN-DSA (they say "post-quantum" and name
+ * the standards), so the article that names them is added, its section with `terms` first. Only in packs that have it.
+ */
+const CONCEPTS: Array<{ re: RegExp; title: string; terms: string }> = [
+  {
+    re: /\b(post[- ]?quantum|quantum[- ](resistant|safe|proof|secure))\b/i,
+    title: "NIST Post-Quantum Cryptography Standardization",
+    // The words of the section that answers it ("First release"), which the question doesn't use.
+    terms: "ML-DSA SLH-DSA FN-DSA Dilithium SPHINCS Falcon",
+  },
+];
+
+export function conceptTitles(query: string): string[] {
+  return CONCEPTS.filter((c) => c.re.test(query)).map((c) => c.title);
+}
+
 /** Cosine (bge-small) of a lead that's about the question even without its words. */
 export const SEMANTIC_KEEP = 0.7;
 
@@ -694,7 +712,20 @@ export class WikiPack {
     const action = opts.action ?? ACTION_INTENT.test(query);
     let lay = 0;
     let hits = await this.titleHits(ids, stems, 5, action, opts.explain ?? EXPLAIN_INTENT.test(query));
-    const limit = Math.max(k, ids.length * 2);
+    // A concept the question names in other words than its answer's article (CONCEPTS): after the titles the
+    // question names, and it doesn't change which keyword hits count as on topic.
+    let concepts = 0;
+    for (const c of CONCEPTS.filter((c) => c.re.test(query))) {
+      const id = await this.resolveTitle(c.title, { fuzzy: false });
+      if (id === null || ids.includes(id)) continue;
+      // Its section with the concept's own words goes first (explain), then the lead.
+      const own = (await this.articlePassages(id, [...stems, ...(await this.stems(c.terms))], 2, false, true)).filter(
+        (h) => !hits.some((x) => x.chunkId === h.chunkId)
+      );
+      hits = [...hits, ...own];
+      concepts++;
+    }
+    const limit = Math.max(k, (ids.length + concepts) * 2);
     const topic = titles.length ? await this.stems(titles.join(" ")) : stems;
     const seen = new Set(hits.map((h) => h.chunkId));
     let keyword: Candidate[] | null = null;
