@@ -35,6 +35,8 @@ interface Settings {
   adaptiveRoutingEnabled?: boolean;
   answerQuickFirst?: boolean;
   answerAlwaysComplete?: boolean;
+  /** Experiment knob (no UI): sampling temperature for answers written over retrieved sources. Unset = the engine default. */
+  answerGroundedTemperature?: number;
   /** null = explicitly no deep model; undefined = pick automatically (see src/routing/depth.ts). */
   deepModelId?: string | null;
   /** Ids of models the user confirmed to run on a low-RAM phone (CR-1: above the compact size, risk of an OOM kill). */
@@ -478,6 +480,8 @@ export async function setAdaptiveRoutingEnabled(enabled: boolean): Promise<void>
 export interface AnswerSettings {
   quickFirst: boolean;
   alwaysComplete: boolean;
+  /** Sampling temperature for source-grounded answers (experiment knob, set by device evaluation requests). */
+  groundedTemperature?: number;
   deepModelId: string | null | undefined;
   /** Models the user confirmed for a low-RAM phone; anything else above the compact size is never chosen there. */
   largeModelConfirmedIds?: string[];
@@ -491,6 +495,7 @@ export async function getAnswerSettings(): Promise<AnswerSettings> {
   return {
     quickFirst: s.answerQuickFirst ?? s.adaptiveRoutingEnabled ?? true,
     alwaysComplete: s.answerAlwaysComplete ?? s.deepResearchMode ?? false,
+    groundedTemperature: s.answerGroundedTemperature,
     deepModelId: s.deepModelId,
     largeModelConfirmedIds: s.largeModelConfirmedIds ?? [],
     loadCrashedIds: crashedIds(s.loadCrashedIds),
@@ -586,6 +591,7 @@ export async function setAnswerSettings(patch: Partial<AnswerSettings>): Promise
     const s = await readSettings();
     if (patch.quickFirst !== undefined) s.answerQuickFirst = patch.quickFirst;
     if (patch.alwaysComplete !== undefined) s.answerAlwaysComplete = patch.alwaysComplete;
+    if ("groundedTemperature" in patch) s.answerGroundedTemperature = patch.groundedTemperature;
     if ("deepModelId" in patch) s.deepModelId = patch.deepModelId;
     await writeSettings(s);
   });
