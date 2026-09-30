@@ -21,6 +21,7 @@
 //   --install-assets <ids>  download catalog packs first (e.g. boar-crypto,boar-wikivoyage-en)
 //   --quick-first on|off    answer setting for this run only   --always-complete on|off   (device's restored after)
 //   --grounded-temperature <0..2>   sampling temperature for source-grounded answers, this run only
+//   --synthesis-sources on|off      multi-pass synthesis also reads the top sources (experiment), this run only
 //   --no-launch             don't (re)launch the app; it must already be in the foreground
 //   --timeout-min <n>       give up after n minutes (default 180)
 import { execFileSync, spawn } from "node:child_process";
@@ -55,6 +56,11 @@ function parseArgs(argv) {
     else if (a === "--install-places-from-questions") o.placesFromQuestions = true;
     else if (a === "--install-assets") o.installAssets = next().split(",").map((x) => x.trim()).filter(Boolean);
     else if (a === "--grounded-temperature") (o.answerSettings ??= {}).groundedTemperature = Number(next());
+    else if (a === "--synthesis-sources") {
+      const v = next();
+      if (v !== "on" && v !== "off") throw new Error(`${a} takes on|off`);
+      (o.answerSettings ??= {}).synthesisSources = v === "on";
+    }
     else if (a === "--quick-first" || a === "--always-complete") {
       const v = next();
       if (v !== "on" && v !== "off") throw new Error(`${a} takes on|off`);

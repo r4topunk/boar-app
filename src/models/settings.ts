@@ -37,6 +37,8 @@ interface Settings {
   answerAlwaysComplete?: boolean;
   /** Experiment knob (no UI): sampling temperature for answers written over retrieved sources. Unset = the engine default. */
   answerGroundedTemperature?: number;
+  /** Experiment knob (no UI): the multi-pass synthesis also reads the top sources. */
+  answerSynthesisSources?: boolean;
   /** null = explicitly no deep model; undefined = pick automatically (see src/routing/depth.ts). */
   deepModelId?: string | null;
   /** Ids of models the user confirmed to run on a low-RAM phone (CR-1: above the compact size, risk of an OOM kill). */
@@ -484,6 +486,8 @@ export interface AnswerSettings {
   alwaysComplete: boolean;
   /** Sampling temperature for source-grounded answers (experiment knob, set by device evaluation requests). */
   groundedTemperature?: number;
+  /** Multi-pass synthesis also reads the top sources (experiment knob, set by device evaluation requests). */
+  synthesisSources?: boolean;
   deepModelId: string | null | undefined;
   /** Models the user confirmed for a low-RAM phone; anything else above the compact size is never chosen there. */
   largeModelConfirmedIds?: string[];
@@ -498,6 +502,7 @@ export async function getAnswerSettings(): Promise<AnswerSettings> {
     quickFirst: s.answerQuickFirst ?? s.adaptiveRoutingEnabled ?? true,
     alwaysComplete: s.answerAlwaysComplete ?? s.deepResearchMode ?? false,
     groundedTemperature: s.answerGroundedTemperature,
+    synthesisSources: s.answerSynthesisSources,
     deepModelId: s.deepModelId,
     largeModelConfirmedIds: s.largeModelConfirmedIds ?? [],
     loadCrashedIds: crashedIds(s.loadCrashedIds),
@@ -594,6 +599,7 @@ export async function setAnswerSettings(patch: Partial<AnswerSettings>): Promise
     if (patch.quickFirst !== undefined) s.answerQuickFirst = patch.quickFirst;
     if (patch.alwaysComplete !== undefined) s.answerAlwaysComplete = patch.alwaysComplete;
     if ("groundedTemperature" in patch) s.answerGroundedTemperature = patch.groundedTemperature;
+    if ("synthesisSources" in patch) s.answerSynthesisSources = patch.synthesisSources;
     if ("deepModelId" in patch) s.deepModelId = patch.deepModelId;
     await writeSettings(s);
   });

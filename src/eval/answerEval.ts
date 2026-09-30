@@ -105,7 +105,7 @@ export interface RunAnswerEvaluationOptions {
   answerAnyway?: boolean;
   evalSetVersion?: string;
   /** Answer settings for this run only (quick first / always complete); the device's are restored after. */
-  answerSettings?: { quickFirst?: boolean; alwaysComplete?: boolean; groundedTemperature?: number };
+  answerSettings?: { quickFirst?: boolean; alwaysComplete?: boolean; groundedTemperature?: number; synthesisSources?: boolean };
   onProgress?: (p: EvalProgress) => void;
   onRow?: (row: AnswerEvalRow) => void;
   shouldStop?: () => boolean;
@@ -223,6 +223,7 @@ export async function runAnswerEvaluation({
         quickFirst: savedSettings.quickFirst,
         alwaysComplete: savedSettings.alwaysComplete,
         groundedTemperature: savedSettings.groundedTemperature,
+        synthesisSources: savedSettings.synthesisSources,
       }).catch(() => {});
     }
   }
