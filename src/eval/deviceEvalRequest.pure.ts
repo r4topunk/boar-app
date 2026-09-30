@@ -31,7 +31,7 @@ export interface EvalRequest {
   /** Pipeline "answer" only: packs to download before the first question (city places, catalog ids). */
   install?: { places?: string[]; assets?: string[] };
   /** Pipeline "answer" only: answer settings for this run; the device's are restored after. */
-  answerSettings?: { quickFirst?: boolean; alwaysComplete?: boolean };
+  answerSettings?: { quickFirst?: boolean; alwaysComplete?: boolean; groundedTemperature?: number };
 }
 
 export type EvalRequestState = "accepted" | "running" | "done" | "failed";
@@ -90,9 +90,12 @@ export function parseEvalRequest(json: string): EvalRequest {
   let answerSettings: EvalRequest["answerSettings"];
   if (raw.answerSettings !== undefined) {
     const a = raw.answerSettings;
-    const bad = typeof a !== "object" || a === null || Object.entries(a).some(([k, v]) => !["quickFirst", "alwaysComplete"].includes(k) || typeof v !== "boolean");
-    if (bad) throw new Error('"answerSettings" must be { quickFirst?: boolean, alwaysComplete?: boolean }');
-    answerSettings = { quickFirst: a.quickFirst, alwaysComplete: a.alwaysComplete };
+    const okEntry = ([k, v]: [string, unknown]) =>
+      (["quickFirst", "alwaysComplete"].includes(k) && typeof v === "boolean") ||
+      (k === "groundedTemperature" && typeof v === "number" && v >= 0 && v <= 2);
+    const bad = typeof a !== "object" || a === null || !Object.entries(a).every(okEntry);
+    if (bad) throw new Error('"answerSettings" must be { quickFirst?: boolean, alwaysComplete?: boolean, groundedTemperature?: 0..2 }');
+    answerSettings = { quickFirst: a.quickFirst, alwaysComplete: a.alwaysComplete, groundedTemperature: a.groundedTemperature };
   }
   return {
     install,
