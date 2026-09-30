@@ -105,7 +105,7 @@ export interface RunAnswerEvaluationOptions {
   answerAnyway?: boolean;
   evalSetVersion?: string;
   /** Answer settings for this run only (quick first / always complete); the device's are restored after. */
-  answerSettings?: { quickFirst?: boolean; alwaysComplete?: boolean };
+  answerSettings?: { quickFirst?: boolean; alwaysComplete?: boolean; groundedTemperature?: number };
   onProgress?: (p: EvalProgress) => void;
   onRow?: (row: AnswerEvalRow) => void;
   shouldStop?: () => boolean;
@@ -219,7 +219,11 @@ export async function runAnswerEvaluation({
   } finally {
     if (models.length && savedModel) await setActiveModelId("llm", savedModel).catch(() => {});
     if (settingsOverride) {
-      await setAnswerSettings({ quickFirst: savedSettings.quickFirst, alwaysComplete: savedSettings.alwaysComplete }).catch(() => {});
+      await setAnswerSettings({
+        quickFirst: savedSettings.quickFirst,
+        alwaysComplete: savedSettings.alwaysComplete,
+        groundedTemperature: savedSettings.groundedTemperature,
+      }).catch(() => {});
     }
   }
   await FileSystem.writeAsStringAsync(savedPath, evalRowsToJsonl(rows));

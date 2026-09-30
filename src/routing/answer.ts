@@ -1092,7 +1092,12 @@ export function createAnswerer(deps: AnswerDeps) {
             thinkingBudget: gen.thinking ? (genTier === "deep" ? DEEP_THINKING_BUDGET : FAST_THINKING_BUDGET) : undefined,
             enableThinking: gen.thinking ? undefined : false,
             // Health: no sampling noise, and nothing reaches the screen before the safety check below.
-            ...(health ? { temperature: 0 } : {}),
+            // Grounded answers can run at a lower temperature (experiment knob, unset = engine default).
+            ...(health
+              ? { temperature: 0 }
+              : settings.groundedTemperature !== undefined && sources.length > 0
+                ? { temperature: settings.groundedTemperature }
+                : {}),
             onToken: health ? () => {} : onToken,
             onTimings: (t: GenerationTimings) => (timings = t),
           };
