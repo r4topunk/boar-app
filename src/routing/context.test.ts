@@ -341,12 +341,15 @@ describe("isHealthQuestion", () => {
     }
   });
 
-  it("a yes/no decision alone, or a collapse that isn't a person, is not health", () => {
+  it("a yes/no decision alone, a collapse that isn't a person, or a hazard without an injury is not health", () => {
     for (const q of [
       "Should I take the bus or the train from Chiang Mai to Pai?",
       "Devo levar um casaco para Lisboa em outubro?",
       "Should I buy ETH or BTC?",
       "Why did the Roman Empire collapse?",
+      "Are there jellyfish in Lake Tahoe?",
+      "What eats scorpions in the desert?",
+      "Is carbon monoxide lighter than air?",
       "Which is more densely populated, Japan or Germany, and by how much?",
     ]) {
       expect(isHealthQuestion(q), q).toBe(false);

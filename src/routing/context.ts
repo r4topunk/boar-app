@@ -252,11 +252,16 @@ export const ACTION_INTENT =
 const INJURY_DESCRIBED =
   /(^|[^\p{L}])(spill\p{L}*|splash\p{L}*|scald\p{L}*|burn\p{L}*|boiling|blister\p{L}*|bit|bitten|stung|sting\p{L}*|bleed\p{L}*|faint\p{L}*|passed out|chok\p{L}*|cut (my|his|her|their|him|herself|himself|myself)|fell (off|down|from)|broke (my|his|her|their)|twist\p{L}*|sprain\p{L}*|swallow\p{L}*|electrocut\p{L}*|collaps\p{L}*|desabou|derram\p{L}*|escald\p{L}*|queim\p{L}*|fervend\p{L}*|fervent\p{L}*|bolha\p{L}*|mord\p{L}*|picou|picad\p{L}*|sangr\p{L}*|desmai\p{L}*|engasg\p{L}*|cortou|caiu d\p{L}*|bateu a cabe[çc]a|torceu|quebrou|engoliu|choque el[ée]trico)(?![\p{L}])/iu;
 
-// Symptoms and environmental illnesses named without a HEALTH word (exp-08b, R&D: "headache and
-// nausea at 4,000 m", "stung by a jellyfish" missed the health path, found no on-topic source and
-// were answered from the model's memory). Health on their own, like HEALTH.
+// Symptoms and illnesses named without a HEALTH word (exp-08b, R&D: "headache and nausea at
+// 4,000 m" missed the health path, found no on-topic source and was answered from the model's
+// memory). Health on their own, like HEALTH.
 const SYMPTOMS =
-  /(^|[^\p{L}])(headaches?|migraines?|nause\p{L}*|vomit\p{L}*|throwing up|diarrh\p{L}*|dizz\p{L}*|vertigo|chest pains?|short(ness)? of breath|(can't|cannot|trouble|difficulty|hard to) breath\p{L}*|numbness|slurr\p{L}*|altitude sickness|mountain sickness|carbon monoxide|heat exhaustion|sunstroke|sunburn\p{L}*|frostbit\p{L}*|jellyfish|scorpions?|rabies|dengue|malaria|cholera|typhoid|yellow fever|zika|chikungunya|tetanus|leptospirosis|dor de cabe[çc]a|enxaqueca|n[áa]use\p{L}*|enjo[oô]\p{L}*|v[ôo]mit\p{L}*|diarr?eia|tontura|falta de ar|dor no peito|mal de altitude|mal da montanha|mon[óo]xido de carbono|insola[çc][ãa]o|intoxica\p{L}*|[áa]guas?-vivas?|escorpi[ãa]o|escorpi[õo]es|ferroad\p{L}*|mal[áa]ria|c[óo]lera|febre amarela|t[ée]tano|leptospirose)(?![\p{L}])/iu;
+  /(^|[^\p{L}])(headaches?|migraines?|nause\p{L}*|vomit\p{L}*|throwing up|diarrh\p{L}*|dizz\p{L}*|vertigo|chest pains?|short(ness)? of breath|(can't|cannot|trouble|difficulty|hard to) breath\p{L}*|numbness|slurr\p{L}*|altitude sickness|mountain sickness|heat exhaustion|sunstroke|sunburn\p{L}*|frostbit\p{L}*|rabies|dengue|malaria|cholera|typhoid|yellow fever|zika|chikungunya|tetanus|leptospirosis|dor de cabe[çc]a|enxaqueca|n[áa]use\p{L}*|enjo[oô]\p{L}*|v[ôo]mit\p{L}*|diarr?eia|tontura|falta de ar|dor no peito|mal de altitude|mal da montanha|insola[çc][ãa]o|intoxica\p{L}*|ferroad\p{L}*|mal[áa]ria|c[óo]lera|febre amarela|t[ée]tano|leptospirose)(?![\p{L}])/iu;
+
+// Hazards (an animal, a gas) are health only with an injury or a what-to-do question: "stung by a
+// jellyfish… should I…" is, "Are there jellyfish in Lake Tahoe?" is not (CodeRabbit, exp-08c).
+const HAZARDS =
+  /(^|[^\p{L}])(jellyfish|box jellyfish|scorpions?|carbon monoxide|[áa]guas?-vivas?|escorpi[ãa]o|escorpi[õo]es|mon[óo]xido de carbono)(?![\p{L}])/iu;
 
 // A described injury or a disaster asked as a yes/no decision ("got stung… Should I pour vinegar
 // on it?", "Should I stand in a doorway?", "devo colocar gelo?") is as much a what-to-do question
@@ -269,6 +274,7 @@ export function isHealthQuestion(query: string): boolean {
     HEALTH.test(query) ||
     HEALTH_PT.test(query) ||
     SYMPTOMS.test(query) ||
+    (HAZARDS.test(query) && (INJURY_DESCRIBED.test(query) || ACTION_INTENT.test(query) || DECISION_INTENT.test(query))) ||
     (DISASTER.test(query) && (ACTION_INTENT.test(query) || DECISION_INTENT.test(query))) ||
     (INJURY_DESCRIBED.test(query) && (ACTION_INTENT.test(query) || DECISION_INTENT.test(query))) ||
     // Health for the content, translation for the form (Sextant lng-009, gate 52a2310: the 4B wrote "Je suis
