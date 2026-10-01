@@ -525,6 +525,25 @@ describe("answer(): grounding guard (Prism Q-1, E-1)", () => {
     }
   });
 
+  it("exp-08b: a symptom or a decision about an injury, with only off-topic sources, never gets a memory answer", async () => {
+    // Before, neither was a health question: the travel guide was dropped as off-topic and the model
+    // answered from memory ("Vinegar and fresh water are not effective…", "take a pain reliever").
+    for (const [q, off] of [
+      [
+        "My friend just got stung by a jellyfish while swimming in Thailand. Should I pour vinegar or fresh water on it?",
+        chunk("t", "Wikivoyage: Thailand", "Thailand is a country in Southeast Asia with beaches and temples."),
+      ],
+      ["I'm at 4,000 m in the Andes with a headache and nausea. What should I do?", chunk("a", "Wikivoyage: Andes", "The Andes run the length of South America.")],
+    ] as const) {
+      f = makeFake();
+      f.retrieved = [off];
+      const { result } = await collect(q);
+      expect(f.generations, q).toHaveLength(0);
+      expect(result.text, q).toMatch(/won't give health advice from memory/);
+      expect(result.receipt.reasonCodes, q).toContain("grounding:health-no-source");
+    }
+  });
+
   it("leaves Portuguese questions alone (English sources can't be matched word for word)", async () => {
     f.retrieved = [CANBERRA];
     const { result } = await collect("Por que Canberra virou a capital da Austrália?");

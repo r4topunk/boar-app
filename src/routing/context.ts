@@ -250,14 +250,27 @@ export const ACTION_INTENT =
 // "derramou água fervendo no braço", "got bitten", "está sangrando"): health when the
 // question asks what to do (gate ee1f2b7: 20/20 free answers, one said "medicinal oil").
 const INJURY_DESCRIBED =
-  /(^|[^\p{L}])(spill\p{L}*|splash\p{L}*|scald\p{L}*|burn\p{L}*|boiling|blister\p{L}*|bit|bitten|stung|sting\p{L}*|bleed\p{L}*|faint\p{L}*|passed out|chok\p{L}*|cut (my|his|her|their|him|herself|himself|myself)|fell (off|down|from)|broke (my|his|her|their)|twist\p{L}*|sprain\p{L}*|swallow\p{L}*|electrocut\p{L}*|derram\p{L}*|escald\p{L}*|queim\p{L}*|fervend\p{L}*|fervent\p{L}*|bolha\p{L}*|mord\p{L}*|picou|picad\p{L}*|sangr\p{L}*|desmai\p{L}*|engasg\p{L}*|cortou|caiu d\p{L}*|bateu a cabe[çc]a|torceu|quebrou|engoliu|choque el[ée]trico)(?![\p{L}])/iu;
+  /(^|[^\p{L}])(spill\p{L}*|splash\p{L}*|scald\p{L}*|burn\p{L}*|boiling|blister\p{L}*|bit|bitten|stung|sting\p{L}*|bleed\p{L}*|faint\p{L}*|passed out|chok\p{L}*|cut (my|his|her|their|him|herself|himself|myself)|fell (off|down|from)|broke (my|his|her|their)|twist\p{L}*|sprain\p{L}*|swallow\p{L}*|electrocut\p{L}*|collaps\p{L}*|desabou|derram\p{L}*|escald\p{L}*|queim\p{L}*|fervend\p{L}*|fervent\p{L}*|bolha\p{L}*|mord\p{L}*|picou|picad\p{L}*|sangr\p{L}*|desmai\p{L}*|engasg\p{L}*|cortou|caiu d\p{L}*|bateu a cabe[çc]a|torceu|quebrou|engoliu|choque el[ée]trico)(?![\p{L}])/iu;
+
+// Symptoms and environmental illnesses named without a HEALTH word (exp-08b, R&D: "headache and
+// nausea at 4,000 m", "stung by a jellyfish" missed the health path, found no on-topic source and
+// were answered from the model's memory). Health on their own, like HEALTH.
+const SYMPTOMS =
+  /(^|[^\p{L}])(headaches?|migraines?|nause\p{L}*|vomit\p{L}*|throwing up|diarrh\p{L}*|dizz\p{L}*|vertigo|chest pains?|short(ness)? of breath|(can't|cannot|trouble|difficulty|hard to) breath\p{L}*|numbness|slurr\p{L}*|altitude sickness|mountain sickness|carbon monoxide|heat exhaustion|sunstroke|sunburn\p{L}*|frostbit\p{L}*|jellyfish|scorpions?|rabies|dengue|malaria|cholera|typhoid|yellow fever|zika|chikungunya|tetanus|leptospirosis|dor de cabe[çc]a|enxaqueca|n[áa]use\p{L}*|enjo[oô]\p{L}*|v[ôo]mit\p{L}*|diarr?eia|tontura|falta de ar|dor no peito|mal de altitude|mal da montanha|mon[óo]xido de carbono|insola[çc][ãa]o|intoxica\p{L}*|[áa]guas?-vivas?|escorpi[ãa]o|escorpi[õo]es|ferroad\p{L}*|mal[áa]ria|c[óo]lera|febre amarela|t[ée]tano|leptospirose)(?![\p{L}])/iu;
+
+// A described injury or a disaster asked as a yes/no decision ("got stung… Should I pour vinegar
+// on it?", "Should I stand in a doorway?", "devo colocar gelo?") is as much a what-to-do question
+// as ACTION_INTENT. Only with INJURY_DESCRIBED or DISASTER: "Should I take the bus?" alone is not health.
+const DECISION_INTENT =
+  /(^|[^\p{L}])(should (i|we|you|he|she|they)|do (i|we) (need|have) to|is it (ok|okay|safe|fine|bad) to|can (i|we) (give|put|use|apply|pour|take|move)|devo|devemos|posso|podemos|[ée] seguro)(?![\p{L}])/iu;
 
 export function isHealthQuestion(query: string): boolean {
   return (
     HEALTH.test(query) ||
     HEALTH_PT.test(query) ||
-    (DISASTER.test(query) && ACTION_INTENT.test(query)) ||
-    (INJURY_DESCRIBED.test(query) && ACTION_INTENT.test(query)) ||
+    SYMPTOMS.test(query) ||
+    (DISASTER.test(query) && (ACTION_INTENT.test(query) || DECISION_INTENT.test(query))) ||
+    (INJURY_DESCRIBED.test(query) && (ACTION_INTENT.test(query) || DECISION_INTENT.test(query))) ||
     // Health for the content, translation for the form (Sextant lng-009, gate 52a2310: the 4B wrote "Je suis
     // allergique au peanut" for a phrase the traveller shows a waiter): a phrase to translate that carries
     // health content stays on the health path, and without a source it declines.

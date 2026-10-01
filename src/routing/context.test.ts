@@ -322,6 +322,36 @@ describe("isHealthQuestion", () => {
       expect(isHealthQuestion(q), q).toBe(false);
     }
   });
+
+  it("symptoms, environmental illnesses and decisions about an injury are health (exp-08b: answered from memory before)", () => {
+    for (const q of [
+      "My friend just got stung by a jellyfish while swimming in Thailand. Should I pour vinegar or fresh water on it?",
+      "I'm at 4,000 m in the Andes with a headache and nausea. What should I do?",
+      "I burned my hand on a hot pan. Should I put ice or butter on it?",
+      "My toes look frostbitten after a cold hike. Should I rub them or warm them by the fire?",
+      "My friend collapsed in the heat, is confused and very hot. What should I do right now?",
+      "An earthquake just started and I'm indoors. Should I stand in a doorway or run outside?",
+      "Is dengue more dangerous the second time you get it?",
+      "I've been vomiting and dizzy since lunch.",
+      "Acho que estou com intoxicação por monóxido de carbono em casa. O que faço?",
+      "Estou com dor de cabeça e enjoo a 4.000 metros. O que faço?",
+      "Uma água-viva queimou meu braço na praia. Devo passar vinagre?",
+    ]) {
+      expect(isHealthQuestion(q), q).toBe(true);
+    }
+  });
+
+  it("a yes/no decision alone, or a collapse that isn't a person, is not health", () => {
+    for (const q of [
+      "Should I take the bus or the train from Chiang Mai to Pai?",
+      "Devo levar um casaco para Lisboa em outubro?",
+      "Should I buy ETH or BTC?",
+      "Why did the Roman Empire collapse?",
+      "Which is more densely populated, Japan or Germany, and by how much?",
+    ]) {
+      expect(isHealthQuestion(q), q).toBe(false);
+    }
+  });
 });
 
 describe("riskyHealthInstruction", () => {
