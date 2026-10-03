@@ -1923,6 +1923,19 @@ describe("answer(): multi-pass answer language", () => {
   });
 });
 
+describe("answer(): travel distance calculator (Anvil, EN)", () => {
+  it("answers 'how far … from X to Y' instantly from the city table, as an estimate", async () => {
+    const { result } = await collect("How far is it to walk from Paris to Rome and back?");
+    expect(result.receipt.reasonCodes).toEqual(["answer:calculator-travel-distance"]);
+    expect(result.text).toMatch(/estimate/);
+    expect(f.generations).toHaveLength(0);
+  });
+  it("leaves PT and unknown places to the normal path", async () => {
+    expect((await collect("Qual a distância de Paris a Roma?")).result.receipt.reasonCodes).not.toContain("answer:calculator-travel-distance");
+    expect((await collect("how far is it from my hotel to the beach?")).result.receipt.reasonCodes).not.toContain("answer:calculator-travel-distance");
+  });
+});
+
 describe("answer(): route gate (Anvil B4 arm)", () => {
   const qwen4: InstalledLlm = { id: "qwen3-4b-instruct-2507-q4km", label: "Qwen3 4B", filename: "models/q4b.gguf", sizeBytes: 2.5 * GB, roles: ["general", "fast"], isDefault: true };
   const gate = (probs: { token: string; prob: number }[] | null) => {

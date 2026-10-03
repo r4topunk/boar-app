@@ -63,6 +63,12 @@ file `bge-small-en-v1.5-q8_0.gguf` (~35MB, sha256 below).
   it further (fuller article text, other sources) would meaningfully improve
   real-world usefulness.
 
+## City table for travel-distance estimates (bundled)
+
+- `src/routing/worldCities.v1.json`: the 6,000 most populous cities (name, ASCII name, country, latitude, longitude, population) from **GeoNames** `cities15000` (https://download.geonames.org/export/dump/cities15000.zip, fetched 2026-10-03, zip sha256 `c2fc384e…ba897`), ~272 KB.
+- **Attribution:** data from [GeoNames](https://www.geonames.org/), licensed under **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/).
+- Used only by the travel-distance calculator (`src/routing/travelDistance.ts`). It computes straight-line distances between two named cities and labels every result an estimate, never a mapped route. No network use.
+
 ## Language scope: English-only for this version
 
 bge-small-en-v1.5 is an English-only embedding model, and the bootstrap corpus is

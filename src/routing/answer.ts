@@ -75,6 +75,7 @@ import { ptLexicon } from "../rag/ptLexiconAsset";
 import { cleanPlaceName } from "../rag/poiPack";
 import { attributeCitations, checkCitations } from "./citations";
 import { calculate } from "./calculators";
+import { travelDistanceAnswer } from "./travelDistance";
 import { emergencyNumbersAnswer } from "./emergencyNumbers";
 import { isSnakebiteFirstAid, snakebiteFirstAidCard } from "./firstAidCards";
 import { DETECTOR_FLOOR } from "./emergencyHead";
@@ -662,6 +663,16 @@ export function createAnswerer(deps: AnswerDeps) {
           emit({ type: "token", answerId, tier: "instant", text: calc.text });
           emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
           return { answerId, tier: "instant", outcome: "success", text: calc.text, sources: [], receipt: r, cited: [] };
+        }
+        // Travel distance between two cities (EN): an estimate from the bundled city table, never a mapped route; a place
+        // not in the table -> null -> the normal path (Anvil, V-exact Paris–Rome).
+        const travel = learned?.fire || isPortugueseQuestion(req.query) || isSpanishQuestion(req.query) ? null : travelDistanceAnswer(req.query);
+        if (travel) {
+          markVisible();
+          const r: AnswerReceipt = { modelId: "calculator", modelLabel: "Calculator", tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: ["answer:calculator-travel-distance"] };
+          emit({ type: "token", answerId, tier: "instant", text: travel.text });
+          emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
+          return { answerId, tier: "instant", outcome: "success", text: travel.text, sources: [], receipt: r, cited: [] };
         }
       }
 
