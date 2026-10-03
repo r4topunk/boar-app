@@ -116,6 +116,7 @@ import type {
 } from "./events";
 import type { ModelRole } from "./types";
 import type { RetrievedChunk } from "../rag/retrieve.types";
+import { CLEAN_WORDS } from "../rag/clean";
 import type { ConversationHistory, ChatMessage } from "../rag/pure";
 import type { GenerateOptions, GenerationTimings, LoadResult, PromptPrefix } from "../inference/LlamaEngine";
 import type { MemoryFit } from "../inference/memoryFit";
@@ -931,6 +932,8 @@ export function createAnswerer(deps: AnswerDeps) {
       // Lexicon names aren't searched here: retrieve() already adds them to a PT question's search.
       const searchQuery = english ? (ACTION_INTENT.test(req.query) ? `${english} what to do` : english) : req.query;
       let raw: RetrievedChunk[] = req.reuseSources ?? [];
+      /** rv2 (Sonar exp-34): the question-ranked windows retrieve() attached (English questions only). */
+      let cleanPool: RetrievedChunk[] | undefined;
       /** Multi-pass only: the cited sources as retrieved (ResearchResult.fullCitations), for the citation checks. */
       let fullCited: RetrievedChunk[] = [];
       let retrievalMs: number | undefined;
@@ -947,6 +950,7 @@ export function createAnswerer(deps: AnswerDeps) {
           console.warn("[answer] retrieval failed, answering without sources:", e?.message ?? e);
           return [] as RetrievedChunk[];
         });
+        cleanPool = (raw as any).clean as RetrievedChunk[] | undefined;
         retrievalMs = deps.now() - rs;
       }
       if (stopRequested) return finish(genTier, "stopped", "", [], receipt({ retrievalMs }));
@@ -971,9 +975,29 @@ export function createAnswerer(deps: AnswerDeps) {
       // A retrieved page of an identifier the question names always gets a place, first (Boar, dddd8a8).
       const pinned = new Set(ids.length ? raw.filter((c) => titleHasIdentifier(c.title, ids)).map((c) => c.chunkId) : []);
       if (pinned.size) reasonCodes.push(`context:pinned-${pinned.size}`);
-      const compressed = compressContext(matchQuery, raw, { tokenBudget: budget, pinned });
-      let sources = compressed.chunks;
-      reasonCodes.push(`context:${compressed.tokensBefore}->${compressed.tokensAfter}`);
+      // rv2 (Sonar exp-34, "CLEAN min"): an English non-health question reads the best windows by the question's
+      // embedding, up to CLEAN_WORDS, instead of compression + the term-coverage topic gates (gold sentence in the
+      // 4B's context on v0.1 EN: 7/56 -> 19/56 at L0). Health, history, PT and multipass keep the classic path; the
+      // crypto-source guard still applies. No window above the floor -> the classic path.
+      const useClean = !!cleanPool?.length && gen?.mode !== "multipass" && !health && !history && !pt;
+      let sources: RetrievedChunk[];
+      if (useClean) {
+        const pool = cleanPool!.filter((c) => !cryptoBlocked(c));
+        const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
+        sources = [];
+        let n = 0;
+        for (const c of pool) {
+          const w = words(c.body);
+          if (n + w > CLEAN_WORDS && n > 0) break;
+          sources.push(c);
+          n += w;
+        }
+        reasonCodes.push(`context:clean-${sources.length}-${n}w`);
+      } else {
+        const compressed = compressContext(matchQuery, raw, { tokenBudget: budget, pinned });
+        sources = compressed.chunks;
+        reasonCodes.push(`context:${compressed.tokensBefore}->${compressed.tokensAfter}`);
+      }
 
       // Grounding: sources must be on topic in absolute terms, not just the best of what came back.
       // Always on (Quill, 014c054: the chat reads "passages found, none cited" from a non-empty sources
@@ -981,7 +1005,7 @@ export function createAnswerer(deps: AnswerDeps) {
       // by its own words: English sources rarely name them, so its noise ("Estrela, Lisbon") is dropped.
       const guarded = gen?.mode !== "multipass";
       // Health has its own, stricter topic filter below (the condition, lay sources allowed).
-      if (guarded && !health && sources.length) {
+      if (guarded && !health && !useClean && sources.length) {
         const kept = sources.filter((c) => onSubject(c));
         if (kept.length < sources.length) reasonCodes.push(`grounding:off-topic-dropped-${sources.length - kept.length}`);
         if (!kept.length) reasonCodes.push("grounding:no-good-source");
