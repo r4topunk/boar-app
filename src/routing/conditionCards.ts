@@ -16,7 +16,7 @@ import cards from "./conditionCards.v1.json";
 import { ACTION_INTENT, emergencyLine, SHOULD_INTENT } from "./context";
 import { emergencyNumbersLine } from "./emergencyNumbers";
 import { snakebiteFirstAidCard } from "./firstAidCards";
-import { isCoExposure } from "./coHazard";
+import { isCoExposure, isCoExposureAcrossTurns } from "./coHazard";
 
 const BASE_TERMS: Record<string, RegExp> = {
   co: /(?<![\p{L}\p{N}_])(carbon monoxide|(?<![\p{L}\p{N}_])co(?![\p{L}\p{N}_]) poison|mon[óo]xido de carbono|gas (heater|leak)|vazamento de g[áa]s|aquecedor a g[áa]s|generator (inside|indoors))/iu,
@@ -159,6 +159,9 @@ export function conversationCondition(query: string, userTurns: string[] = []): 
   const all = [...userTurns, query].join(" / ");
   const now = regexCondition(query);
   if (now !== null || !userTurns.length) return { condition: now === "MULTI" ? now : guarded(now, all), fromHistory: false };
+  // CO across two turns (Sonar exp-37): the device or a CO alarm in the immediately previous user turn, the symptoms now,
+  // and no other condition in the current turn.
+  if (isCoExposureAcrossTurns(userTurns[userTurns.length - 1], query)) return { condition: guarded("co", all), fromHistory: true };
   // health13 (blind hand read: wrong cards from history): a card from history only when the NEWEST earlier user turn that
   // names a condition is itself a health turn naming exactly that one condition. Never the turns joined together (a trip
   // turn's "a 3.000 m" + "my dad has chest pain now" gave the altitude card). Otherwise the generic emergency line.
