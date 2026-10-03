@@ -595,7 +595,7 @@ export function createAnswerer(deps: AnswerDeps) {
         truncated: found.pois.length >= PLACES_LIMIT,
         attribution,
       });
-      reasonCodes.push(`places:${places.length}`, `places:coverage-${found.coverage}`, ...(found.region ? [`places:region-${found.region}`] : []));
+      reasonCodes.push(`places:${places.length}`, `places:coverage-${found.coverage}`, ...(found.region ? [`places:region-${found.region}`] : []), ...(byDistance && found.nearPlace ? ["places:near-city"] : []));
       const text = formatPlacesAnswer({
         intent,
         places,
@@ -603,6 +603,7 @@ export function createAnswerer(deps: AnswerDeps) {
         byDistance,
         radiusM: found.radiusUsedM,
         osmDate: attribution.find((a) => a.source === "osm")?.date,
+        nearCity: byDistance ? found.nearPlace ?? null : null,
       });
       const r = receipt(retrievalMs);
       emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r });
