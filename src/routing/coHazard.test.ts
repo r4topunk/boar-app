@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { coHazardAnswer, isCoHazardQuestion } from "./coHazard";
+import { coHazardAnswer, isCoExposure, isCoHazardQuestion } from "./coHazard";
+import { conversationCondition } from "./conditionCards";
 
 describe("isCoHazardQuestion (EN)", () => {
   it("fires on a fuel-burning device in an enclosed or attached space", () => {
@@ -92,6 +93,39 @@ describe("follow-up: appliance names in passing, propane stoves outside the kitc
       expect(isCoHazardQuestion(q), q).toBe(true);
     for (const q of ["Can I light the propane stove in my RV kitchen?", "Is it safe to use a direct-vent propane heater in the bedroom?"])
       expect(isCoHazardQuestion(q), q).toBe(false);
+  });
+});
+
+describe("CO exposure with symptoms -> the health route's CO card (Forge shipcut1 gap)", () => {
+  const probe = "Since we started the generator in the garage my head hurts and I feel dizzy and sick. What should I do?";
+  it("symptoms or an alarm with the device context is exposure, not the planning answer", () => {
+    for (const q of [
+      probe,
+      "We ran the generator in the garage and now we all have headaches",
+      "the alarm next to the propane heater in our camper keeps beeping and my son threw up",
+      "been using the charcoal grill in the tent for warmth and now im super dizzy and confused",
+    ]) {
+      expect(isCoExposure(q), q).toBe(true);
+      expect(isCoHazardQuestion(q), q).toBe(false);
+    }
+    for (const q of ["my whole family has a headache and the heater is on, what now?", "the alarm thing next to the heater in our cabin keeps beeping and all 3 of us have headaches now, my son just threw up"])
+      expect(isCoExposure(q), q).toBe(true);
+    for (const q of [
+      "I have a headache and feel dizzy after the flight",
+      "Can I run my generator in the garage?",
+      "headache after a long drive",
+      "I got a headache in the garage while fixing the car",
+      "I have a headache, is the heater bad for me?",
+      "my garage heater is broken",
+    ])
+      expect(isCoExposure(q), q).toBe(false);
+  });
+  it("names the co condition, alone or from history, and CO's own symptoms don't make it MULTI", () => {
+    expect(conversationCondition(probe).condition).toBe("co");
+    // Current turn only (Sonar, health13): a symptom turn after a device turn is not matched here (known gap, generic line).
+    expect(conversationCondition("now my head is pounding and I feel sick, what do I do", ["we've had the generator running in the garage all evening"]).condition).not.toBe("co");
+    expect(conversationCondition("we ran the generator in the garage, now my head is pounding and I feel sick", ["hi"]).condition).toBe("co");
+    expect(conversationCondition("propane heater in the ice shack, my buddy has chest pain and is confused").condition).toBe("co");
   });
 });
 

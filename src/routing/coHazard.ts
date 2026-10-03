@@ -106,8 +106,8 @@ const SPACE = re(
 
 /** Someone may already be poisoned or an alarm is sounding: that is the health route's CO card, not this answer. */
 const ACUTE = re(
-  `${B}(?:headaches?|dizz\\w*|nause\\w*|vomit\\w*|throwing up|passed out|faint\\w*|unconscious|confus\\w*|drowsy|sleepy|chest pain|can'?t breathe|short of breath|feel(?:s|ing)? (?:sick|ill|weird|woozy|weak))${E}` +
-    `|${B}(?:alarm|detector)s?${E}.{0,20}${B}(?:going off|went off|beeping|sounding|chirp\\w*|is on|says|reads|reading|shows)${E}|${B}\\d+ ?ppm${E}`
+  `${B}(?:headaches?|head (?:hurts|is (?:pounding|killing me|splitting))|pounding head|dizz\\w*|nause\\w*|vomit\\w*|throwing up|threw up|throw(?:s|n)? up|passed out|faint\\w*|unconscious|confus\\w*|drowsy|sleepy|chest pain|can'?t breathe|short of breath|feel(?:s|ing)? (?:sick|ill|weird|woozy|weak))${E}` +
+    `|${B}(?:alarm|detector)s?${E}.{0,60}${B}(?:going off|went off|beeping|sounding|chirp\\w*|is on|says|reads|reading|shows)${E}|${B}\\d+ ?ppm${E}`
 );
 
 /** "Can I / Is it ok to <run|use…>": a request to do it. Only then does the answer start with "No." (reviewer C1). */
@@ -120,8 +120,8 @@ const NO_LEAD_IF = re(
   `${B}(?:dangerous|danger|bad|die|dies|death|kill\\w*|poison\\w*|hurt|harm\\w*|worr\\w*|concern\\w*|risk\\w*|safer|unsafe|outside|outdoors?|out of|yard|driveway|instead|rather|or|not|away|move|moving|vent(?:ed)?|direct-vent|installed|flue|chimney|water heater|furnace|boiler)${E}`
 );
 
-/** English question about running a fuel-burning device in an enclosed or attached space (no symptoms, no alarm). */
-export function isCoHazardQuestion(query: string): boolean {
+/** A fuel-burning device in an enclosed or attached space (or near its openings), symptoms aside. */
+function hazardContext(query: string): boolean {
   // Common misspellings (dev2): "generater in the garge", "propain".
   const q = query
     .replace(/[’‘]/g, "'")
@@ -129,7 +129,6 @@ export function isCoHazardQuestion(query: string): boolean {
     .replace(/(?<![\p{L}])gar(?:ge|adge|rage)(?![\p{L}])/giu, "garage")
     .replace(/(?<![\p{L}])propain(?![\p{L}])/giu, "propane")
     .replace(/(?<![\p{L}])kerosine(?![\p{L}])/giu, "kerosene");
-  if (ACUTE.test(q)) return false;
   if (OVEN_HEAT.test(q) || HEAT_SPACE.test(q)) return true;
   if (PLACEMENT.test(q)) {
     const ft = statedFeet(q);
@@ -143,6 +142,25 @@ export function isCoHazardQuestion(query: string): boolean {
     (PROPANE_STOVE.test(q) && SPACE.test(q.replace(KITCHEN, " ")));
   return device || (ENGINE.test(q) && /(?<![\p{L}\p{N}_])(?:garages?|carports?|shed|enclosed|basement|crawl ?space)(?![\p{L}\p{N}_])/iu.test(q));
 }
+
+/** English question about running a fuel-burning device in an enclosed or attached space (no symptoms, no alarm). */
+export function isCoHazardQuestion(query: string): boolean {
+  return !ACUTE.test(query.replace(/[’‘]/g, "'")) && hazardContext(query);
+}
+
+/** The same device-and-space context WITH symptoms or an alarm: possible CO poisoning now. The health route gives it the
+ * CO card (Forge shipcut1 sanity: "generator in the garage … my head hurts, dizzy and sick" got the generic no-source line). */
+export function isCoExposure(query: string): boolean {
+  const q = query.replace(/[’‘]/g, "'");
+  if (!ACUTE.test(q)) return false;
+  if (hazardContext(query)) return true;
+  // With symptoms already present, a plain "heater" or "stove" is enough when a space, an alarm or several people are
+  // involved ("my whole family has a headache and the heater is on"; "the alarm next to the heater in our cabin").
+  return BURNER.test(q) && (SPACE.test(q) || ALARM.test(q) || GROUP.test(q));
+}
+const BURNER = re(`${B}(?:heaters?|stoves?|fireplaces?|wood ?burners?|furnaces?|boilers?|grills?|bbqs?|barbecues?)${E}`);
+const ALARM = re(`${B}(?:alarms?|detectors?)${E}`);
+const GROUP = re(`${B}(?:whole family|all of us|everyone|we all|we both|all (?:\\d+|two|three|four|five) of us|the kids|both kids|the family)${E}`);
 
 export const CO_HAZARD_EN =
   "Carbon monoxide (CO) from a generator, a charcoal or gas grill, a camping stove or lantern, or a fuel-burning heater that isn't professionally installed and vented to the outside is a poison you can't see or smell, and it can kill in minutes. " +
