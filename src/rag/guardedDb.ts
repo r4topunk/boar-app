@@ -10,6 +10,7 @@
  *   3. closes the native connection once; later or concurrent close() calls share the same promise.
  * No native imports: the connection is passed in, so this is testable with any object of the same shape.
  */
+import { stageClock, stages } from "./retrievalStages";
 
 export class DbClosedError extends Error {
   constructor(what = "database") {
@@ -73,8 +74,12 @@ export function guard<T extends Closable>(raw: T, what = "database"): Guarded<T>
         if (closing) return Promise.reject(new DbClosedError(what));
         inFlight++;
         let result: Promise<unknown>;
+        const s = stages();
+        if (s) s.sqlCalls++;
+        const t = s ? stageClock() : 0;
         try {
           result = Promise.resolve(value.apply(target, args));
+          if (s) result = result.finally(() => (s.sqlMs += stageClock() - t));
         } catch (e) {
           settle();
           return Promise.reject(e);

@@ -16,6 +16,7 @@ import { getDeviceTotalRamBytes } from "ram-monitor";
 import { confirmLargeModel, getAnswerSettings } from "../models/settings";
 import { installForEval, runAnswerEvaluation } from "./answerEval";
 import { DEVICE_EVAL_ON } from "./deviceEvalGate";
+import { setPerfFlags } from "../rag/perfFlags";
 
 export const EVAL_REQUESTS_DIR = `${EVAL_RESULTS_DIR}requests/`;
 const PENDING_PATH = `${EVAL_REQUESTS_DIR}pending.json`;
@@ -184,6 +185,8 @@ async function runAnswerRequest(
   let current: string | undefined;
   await queueStatus({ requestId, state: "accepted", configs, total, completed, installedModels });
   console.log(`[EVAL] device request ${requestId} (answer pipeline): ${configs.join(", ")} x ${resolved.questions.length} questions`);
+  // Retrieval arms for this run only; every row's receipt.retrievalStages.perf records what was in effect.
+  const perfBefore = request.perf ? setPerfFlags(request.perf) : null;
   try {
     const run = await runAnswerEvaluation({
       answerSettings: request.answerSettings,
@@ -222,5 +225,7 @@ async function runAnswerRequest(
   } catch (e: any) {
     await queueStatus({ requestId, state: "failed", configs, total, completed, error: e?.message ?? String(e), installedModels });
     throw e;
+  } finally {
+    if (perfBefore) setPerfFlags(perfBefore);
   }
 }

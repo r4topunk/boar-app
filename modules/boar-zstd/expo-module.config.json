@@ -1,0 +1,10 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["expo.modules.boarzstd.BoarZstdModule"]
+  },
+  "apple": {
+    "modules": ["BoarZstdModule"],
+    "podspecPath": "BoarZstd.podspec"
+  }
+}
