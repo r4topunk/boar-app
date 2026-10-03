@@ -702,6 +702,7 @@ export function createAnswerer(deps: AnswerDeps) {
       // Route gate (4B only): the loaded model decides whether to search; the rules stay the fallback.
       const ruleTaskType = classifyTask(req.query);
       const gateCodes: string[] = [];
+      let gateLoadMs = 0;
       let taskType = ruleTaskType;
       if (
         fastLlm &&
@@ -712,6 +713,20 @@ export function createAnswerer(deps: AnswerDeps) {
         !req.reuseSources &&
         !req.answerAnyway
       ) {
+        // Cold start (the first message after launch): the gate runs only on the resident model, so load the fast model
+        // now. The answer below would load the same file anyway (ensureLoaded then finds it resident); a failed load
+        // leaves the rules, as before. The time is counted in the answer's loadMs.
+        if (deps.engine.getModelInfo()?.filename !== fastLlm.filename) {
+          stage("loading_model", "fast", fastLlm.id);
+          const ls = deps.now();
+          try {
+            await deps.engine.load(fastLlm.filename, { meta: { modelId: fastLlm.id, label: fastLlm.label } });
+            gateCodes.push("route-gate:cold-load");
+          } catch (e: any) {
+            console.warn("[answer] route gate cold load failed:", e?.message ?? e);
+          }
+          gateLoadMs = deps.now() - ls;
+        }
         const probs = await deps.engine
           .nextTokenProbs(routeGateMessages(req.query, ctx.history), { modelFilename: fastLlm.filename, nProbs: ROUTE_GATE_N_PROBS })
           .catch((e) => {
@@ -1150,7 +1165,7 @@ export function createAnswerer(deps: AnswerDeps) {
         });
       }
 
-      let loadMs = 0;
+      let loadMs = gateLoadMs;
       /** ModelLoadError.kind of the last failed load (memory | engine | corrupt | missing). */
       let loadFailureKind: LoadFailureKind | undefined;
       const ensureLoaded = async (m: InstalledLlm, tier: AnswerTier): Promise<string | null> => {

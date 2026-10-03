@@ -1947,7 +1947,7 @@ describe("answer(): route gate (Anvil B4 arm)", () => {
     expect(calls[0].messages[1].content).toBe("tell me something fun about yourself");
     expect(retrieved).toBe(0);
     expect(f.generations).toHaveLength(1);
-    expect(codes(result)).toEqual(["task:conversation", "route-gate:answer", "route-gate:score-0.020", "route-gate:chat->conversation"]);
+    expect(codes(result)).toEqual(["task:conversation", "route-gate:cold-load", "route-gate:answer", "route-gate:score-0.020", "route-gate:chat->conversation"]);
   });
 
   it("SEARCH on the 4B keeps the rule's route", async () => {
@@ -1955,7 +1955,7 @@ describe("answer(): route gate (Anvil B4 arm)", () => {
     f.activeId = qwen4.id;
     gate([{ token: "SEARCH", prob: 0.99 }]);
     const { result } = await collect("What is the capital of Australia?");
-    expect(codes(result)).toEqual(["task:lookup", "route-gate:search", "route-gate:score-1.000"]);
+    expect(codes(result)).toEqual(["task:lookup", "route-gate:cold-load", "route-gate:search", "route-gate:score-1.000"]);
   });
 
   it("a health question searches even when the gate says ANSWER", async () => {
@@ -1968,11 +1968,29 @@ describe("answer(): route gate (Anvil B4 arm)", () => {
     expect(codes(result)).not.toContain("task:conversation");
   });
 
+  it("cold start: the first message loads the 4B before the gate (once), so it gets a gate verdict, not the rules", async () => {
+    f.installed = [qwen4];
+    f.activeId = qwen4.id;
+    const order: string[] = [];
+    const load0 = f.deps.engine.load.bind(f.deps.engine);
+    f.deps.engine.load = async (fn, o) => (order.push(`load:${fn}`), load0(fn, o));
+    f.deps.engine.nextTokenProbs = async (_m, o) => (order.push(`gate:${f.loaded === o.modelFilename ? "resident" : "cold"}`), [{ token: "ANS", prob: 0.97 }, { token: "SEARCH", prob: 0.03 }]);
+    const { result } = await collect("tell me something fun about yourself");
+    expect(order).toEqual([`load:${qwen4.filename}`, "gate:resident"]);
+    expect(f.loads).toEqual([qwen4.filename]);
+    expect(codes(result)).toContain("route-gate:answer");
+    expect(codes(result)).not.toContain("route-gate:unavailable");
+    // Warm (second message): no second load, no cold-load code.
+    const second = await collect("and another fun fact?");
+    expect(f.loads).toEqual([qwen4.filename]);
+    expect(codes(second.result)).not.toContain("route-gate:cold-load");
+  });
+
   it("rules when the engine can't run it, and never on the 1.5B", async () => {
     f.installed = [qwen4];
     f.activeId = qwen4.id;
     gate(null);
-    expect(codes((await collect("tell me something fun about yourself")).result)).toEqual(["task:chat", "route-gate:unavailable"]);
+    expect(codes((await collect("tell me something fun about yourself")).result)).toEqual(["task:chat", "route-gate:cold-load", "route-gate:unavailable"]);
     f = makeFake();
     const calls = gate([{ token: "ANS", prob: 1 }]);
     expect(codes((await collect("tell me something fun about yourself")).result)).toEqual(["task:chat"]);
