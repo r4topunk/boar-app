@@ -16,8 +16,10 @@ afterEach(() => {
 });
 
 describe("perfFlags", () => {
-  it("parses the build-time list and defaults every arm off", () => {
-    expect(parsePerfFlags(undefined)).toEqual(OFF);
+  it("parses the build-time list: unset = every arm on (ship default), 'none' = every arm off", () => {
+    expect(parsePerfFlags(undefined)).toEqual({ nativeZstd: true, vectorCache: true, sqlBatch: true });
+    expect(parsePerfFlags("")).toEqual({ nativeZstd: true, vectorCache: true, sqlBatch: true });
+    expect(parsePerfFlags("none")).toEqual(OFF);
     expect(parsePerfFlags(" nativeZstd , sqlBatch,unknown")).toEqual({ nativeZstd: true, vectorCache: false, sqlBatch: true });
   });
 

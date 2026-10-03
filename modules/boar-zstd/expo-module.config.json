@@ -1,5 +1,5 @@
 {
-  "platforms": ["android", "apple"],
+  "platforms": ["android"],
   "android": {
     "modules": ["expo.modules.boarzstd.BoarZstdModule"]
   },

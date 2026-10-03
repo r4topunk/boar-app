@@ -1,8 +1,9 @@
 /**
- * Retrieval performance switches (R&D arms, Forge). All off by default: with no flag set, retrieval runs the code
- * of 0cfd4a77 unchanged. Set at build time with EXPO_PUBLIC_BOAR_PERF="nativeZstd,vectorCache,sqlBatch" (also read
- * under Node, for the desktop adapter), or per device eval request ("perf": {...}, src/eval/deviceEvalRequest.ts),
- * so one build carries every arm of a phone session.
+ * Retrieval performance switches (Forge). **All on by default** in the ship candidate: each one returns the same
+ * sources as the code it replaces (desktop identity 72/72, Kiln step 0) and falls back on its own (nativeZstd → fzstd).
+ * Build-time override: EXPO_PUBLIC_BOAR_PERF="none" turns every arm off (the 0cfd4a77 retrieval code, the kill
+ * switch); a list such as "nativeZstd,sqlBatch" turns on exactly those. Also read under Node (desktop adapter), and
+ * per device eval request ("perf": {...}, src/eval/deviceEvalRequest.ts), so one build still carries every arm.
  *
  * - nativeZstd: pack blocks are decompressed by the boar-zstd native module (vendored libzstd); fzstd stays as the
  *   fallback for a missing module or a block the module refuses (src/rag/zstd.ts).
@@ -18,12 +19,17 @@ export interface PerfFlags {
 
 export const PERF_FLAG_NAMES = ["nativeZstd", "vectorCache", "sqlBatch"] as const;
 
+export const PERF_DEFAULT: PerfFlags = { nativeZstd: true, vectorCache: true, sqlBatch: true };
+
 export function parsePerfFlags(raw: string | undefined): PerfFlags {
-  const on = new Set((raw ?? "").split(",").map((s) => s.trim()).filter(Boolean));
+  const list = (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!list.length) return { ...PERF_DEFAULT };
+  const on = new Set(list);
   return { nativeZstd: on.has("nativeZstd"), vectorCache: on.has("vectorCache"), sqlBatch: on.has("sqlBatch") };
 }
 
-let flags: PerfFlags = parsePerfFlags(typeof process !== "undefined" ? process.env?.EXPO_PUBLIC_BOAR_PERF : undefined);
+// Plain `process.env.EXPO_PUBLIC_…`, as in deviceEvalGate.ts: Expo inlines it at build time; Node/vitest read it live.
+let flags: PerfFlags = parsePerfFlags(process.env.EXPO_PUBLIC_BOAR_PERF);
 
 export function perfFlags(): PerfFlags {
   return flags;

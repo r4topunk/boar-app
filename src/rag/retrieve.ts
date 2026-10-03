@@ -96,9 +96,16 @@ async function corpusRows(db: Awaited<ReturnType<typeof getDb>>): Promise<Corpus
     corpusCache = null;
     return load();
   }
-  const sigRow = await db.getFirstAsync<{ n: number; e: number; c: number }>(
-    `SELECT COUNT(*) AS n, TOTAL(e.rowid) AS e, TOTAL(c.rowid) AS c ${CORPUS_FROM}`
-  );
+  let sigRow: { n: number; e: number; c: number } | null;
+  try {
+    sigRow = await db.getFirstAsync<{ n: number; e: number; c: number }>(
+      `SELECT COUNT(*) AS n, TOTAL(e.rowid) AS e, TOTAL(c.rowid) AS c ${CORPUS_FROM}`
+    );
+  } catch {
+    // On by default in the ship candidate: any failure of the signature query falls back to the uncached scan.
+    corpusCache = null;
+    return load();
+  }
   const sig = `${sigRow?.n}:${sigRow?.e}:${sigRow?.c}`;
   if (corpusCache?.sig === sig) {
     const s = stages();
