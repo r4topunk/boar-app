@@ -13,7 +13,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import { CORPUS_CATALOG, MODEL_CATALOG, CatalogModel } from "../models/manifest";
 import { buildLexicalQuery, cosineSimilarityInt8, filterByMinScore, filterByTermCoverage, MIN_SEMANTIC_SIMILARITY } from "./pure";
 import type { RetrievedChunk } from "./retrieve.types";
-import { decompress } from "fzstd";
+import { decompress } from "./zstd";
 import { WikiPack, type PackHit, type PackSearchOptions, type Stem } from "./wikiPack";
 import { guard, type Guarded } from "./guardedDb";
 import { registerResetHook } from "../services/resetOrder";

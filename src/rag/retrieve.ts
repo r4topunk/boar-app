@@ -17,6 +17,8 @@ import { EXPLAIN_INTENT } from "./explain";
 import { identifiersIn, titleHasIdentifier } from "./identifiers";
 import { ptLexicon } from "./ptLexiconAsset";
 import { dedupeArticleCopies } from "./dedupe";
+import { perfFlags } from "./perfFlags";
+import { stageClock, stages, timedAsync } from "./retrievalStages";
 
 export type { RetrievedChunk } from "./retrieve.types";
 
@@ -68,39 +70,105 @@ function toVector(blob: Uint8Array): Float32Array {
   return new Float32Array(blob.buffer, blob.byteOffset, blob.byteLength / 4);
 }
 
+type CorpusRow = { chunk_id: string; doc_id: string; title: string; body: string; embedding: Uint8Array };
+
+const CORPUS_FROM = `FROM chunk_embeddings e
+     JOIN chunks c ON c.chunk_id = e.chunk_id
+     LEFT JOIN custom_collections cc ON cc.id = c.collection_id
+     WHERE c.collection_id IS NULL OR cc.active = 1`;
+
+/**
+ * perfFlags().vectorCache: the corpus rows (and each vector's squared norm) stay in JS memory between questions,
+ * so a question costs one aggregate query instead of pulling every chunk with its 1.5 KB vector across the bridge.
+ * The signature (row count and rowid sums over the same join and filter) changes on any insert, replace, delete
+ * or collection toggle, and the next question reloads. Row order is the uncached query's, so results are identical.
+ */
+/** dim: the vectors' common length (-1 if they differ: the cache then only saves the transfer, scoring takes the plain path). */
+let corpusCache: { sig: string; rows: CorpusRow[]; norms: Float64Array; dim: number } | null = null;
+
+async function corpusRows(db: Awaited<ReturnType<typeof getDb>>): Promise<CorpusRow[]> {
+  const load = () =>
+    timedAsync(
+      (s, ms) => (s.corpusSqlMs += ms),
+      () => db.getAllAsync<CorpusRow>(`SELECT c.chunk_id, c.doc_id, c.title, c.body, e.embedding\n     ${CORPUS_FROM}`)
+    );
+  if (!perfFlags().vectorCache) {
+    corpusCache = null;
+    return load();
+  }
+  const sigRow = await db.getFirstAsync<{ n: number; e: number; c: number }>(
+    `SELECT COUNT(*) AS n, TOTAL(e.rowid) AS e, TOTAL(c.rowid) AS c ${CORPUS_FROM}`
+  );
+  const sig = `${sigRow?.n}:${sigRow?.e}:${sigRow?.c}`;
+  if (corpusCache?.sig === sig) {
+    const s = stages();
+    if (s) s.corpusCacheHit = true;
+    return corpusCache.rows;
+  }
+  const rows = await load();
+  const norms = new Float64Array(rows.length);
+  let dim = rows.length ? toVector(rows[0].embedding).length : 0;
+  for (let r = 0; r < rows.length; r++) {
+    const v = toVector(rows[r].embedding);
+    if (v.length !== dim) dim = -1;
+    let n = 0;
+    for (let i = 0; i < v.length; i++) n += v[i] * v[i];
+    norms[r] = n;
+  }
+  corpusCache = { sig, rows, norms, dim };
+  return rows;
+}
+
+/** cosineSimilarity(a, b) with both squared norms precomputed: same accumulation order, so the same double result. */
+function cosineCached(a: Float32Array, normA: number, b: Float32Array, normB: number): number {
+  let dot = 0;
+  for (let i = 0; i < a.length; i++) dot += a[i] * b[i];
+  if (normA === 0 || normB === 0) return 0;
+  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
 /** Brute-force cosine search over stored embeddings; fine at knowledge-base scale on-device. */
 async function semanticSearch(queryVec: Float32Array, limit: number): Promise<RetrievedChunk[]> {
   const db = await getDb();
 
-  const rows = await db.getAllAsync<{
-    chunk_id: string;
-    doc_id: string;
-    title: string;
-    body: string;
-    embedding: Uint8Array;
-  }>(
-    `SELECT c.chunk_id, c.doc_id, c.title, c.body, e.embedding
-     FROM chunk_embeddings e
-     JOIN chunks c ON c.chunk_id = e.chunk_id
-     LEFT JOIN custom_collections cc ON cc.id = c.collection_id
-     WHERE c.collection_id IS NULL OR cc.active = 1`
-  );
-
-  const scored = rows.map((r) => {
-    const similarity = cosineSimilarity(queryVec, toVector(r.embedding));
-    return {
-      chunkId: r.chunk_id,
-      docId: r.doc_id,
-      title: r.title,
-      body: r.body,
-      score: similarity,
-      similarity,
-      matchType: "semantic" as const,
-    };
+  const rows = await corpusRows(db);
+  const st = stages();
+  const t = st ? stageClock() : 0;
+  const cache = corpusCache && corpusCache.rows === rows && corpusCache.dim === queryVec.length ? corpusCache : null;
+  const toChunk = (r: CorpusRow, similarity: number) => ({
+    chunkId: r.chunk_id,
+    docId: r.doc_id,
+    title: r.title,
+    body: r.body,
+    score: similarity,
+    similarity,
+    matchType: "semantic" as const,
   });
-
-  scored.sort((a, b) => b.score - a.score);
-  return filterByMinScore(scored, MIN_SEMANTIC_SIMILARITY).slice(0, limit);
+  let result: RetrievedChunk[];
+  if (cache) {
+    // Same result as the plain path below, without an object per row: score into an array, keep the rows that pass
+    // the floor (in row order), then sort only those. Array sort is stable, so ties keep row order, as they do when
+    // the full list is sorted and then filtered.
+    let normQ = 0;
+    for (let i = 0; i < queryVec.length; i++) normQ += queryVec[i] * queryVec[i];
+    const sc = new Float64Array(rows.length);
+    const keep: number[] = [];
+    for (let idx = 0; idx < rows.length; idx++) {
+      sc[idx] = cosineCached(queryVec, normQ, toVector(rows[idx].embedding), cache.norms[idx]);
+      if (sc[idx] >= MIN_SEMANTIC_SIMILARITY) keep.push(idx);
+    }
+    keep.sort((a, b) => sc[b] - sc[a]);
+    result = keep.slice(0, limit).map((idx) => toChunk(rows[idx], sc[idx]));
+  } else {
+    const scored = rows.map((r) => toChunk(r, cosineSimilarity(queryVec, toVector(r.embedding))));
+    scored.sort((a, b) => b.score - a.score);
+    result = filterByMinScore(scored, MIN_SEMANTIC_SIMILARITY).slice(0, limit);
+  }
+  if (st) {
+    st.corpusScoreMs += stageClock() - t;
+    st.corpusRows += rows.length;
+  }
+  return result;
 }
 
 /**
@@ -164,20 +232,31 @@ async function retrieveOne(
   opts: { queryVec?: Float32Array; includeWikiPacks?: boolean; titles?: string[]; action?: boolean; explain?: boolean }
 ): Promise<RetrievedChunk[]> {
   const { includeWikiPacks = true, titles } = opts;
-  const queryVec = opts.queryVec ?? (await embeddingEngine.embed(query));
+  const queryVec =
+    opts.queryVec ??
+    (await timedAsync(
+      (s, ms) => ((s.embedMs += ms), s.embedCalls++),
+      () => embeddingEngine.embed(query)
+    ));
+  // Each concurrent search's wall time goes to retrievalStages.branches when an answer is being measured.
+  const branch = <T>(k: "lexical" | "semantic" | "packs" | "wiki", work: () => Promise<T>) => timedAsync((s, ms) => (s.branches[k] += ms), work);
   const [lexical, semantic, packs, wiki] = await Promise.all([
-    lexicalSearch(query, queryVec, topK * 2),
-    semanticSearch(queryVec, topK * 2),
+    branch("lexical", () => lexicalSearch(query, queryVec, topK * 2)),
+    branch("semantic", () => semanticSearch(queryVec, topK * 2)),
     // Downloaded knowledge packs (src/rag/packs.ts); a failing pack is skipped, never fatal.
-    searchPacks(query, queryVec, topK * 2, opts.explain !== undefined ? { explain: opts.explain } : {}).catch(() => ({ lexical: [], semantic: [] })),
+    branch("packs", () =>
+      searchPacks(query, queryVec, topK * 2, opts.explain !== undefined ? { explain: opts.explain } : {}).catch(() => ({ lexical: [], semantic: [] }))
+    ),
     includeWikiPacks
-      ? searchWikiPacks(query, {
-          k: topK,
-          queryVec,
-          ...(titles ? { titles } : {}),
-          ...(opts.action !== undefined ? { action: opts.action } : {}),
-          ...(opts.explain !== undefined ? { explain: opts.explain } : {}),
-        }).catch(() => [])
+      ? branch("wiki", () =>
+          searchWikiPacks(query, {
+            k: topK,
+            queryVec,
+            ...(titles ? { titles } : {}),
+            ...(opts.action !== undefined ? { action: opts.action } : {}),
+            ...(opts.explain !== undefined ? { explain: opts.explain } : {}),
+          }).catch(() => [])
+        )
       : Promise.resolve([]),
   ]);
 

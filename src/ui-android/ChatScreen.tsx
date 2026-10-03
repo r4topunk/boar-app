@@ -72,6 +72,7 @@ import { ExecutionTelemetryScreen } from "./ExecutionTelemetryScreen";
 import { ModelSetupScreen } from "./ModelSetupScreen";
 import { EvaluationScreen } from "./EvaluationScreen";
 import { takePendingEvalRequest } from "../eval/deviceEvalRequest";
+import { DEVICE_EVAL_ON } from "../eval/deviceEvalGate";
 import type { EvalRequest } from "../eval/deviceEvalRequest.pure";
 import { ChatHeader } from "./ChatHeader";
 import { Toast } from "./Toast";
@@ -388,12 +389,12 @@ export function ChatScreen({
     generatingRef.current = generating;
   }, [generating]);
 
-  // Development builds only: pick up an evaluation request written over adb
-  // by scripts/eval-device.mjs (see src/eval/deviceEvalRequest.ts). Waits
+  // Development builds, and release builds made with EXPO_PUBLIC_DEVICE_EVAL=1 (src/eval/deviceEvalGate.ts): pick up
+  // an evaluation request written over adb by scripts/eval-device.mjs (see src/eval/deviceEvalRequest.ts). Waits
   // until models are loaded, and leaves the request pending while a chat
   // reply is still generating.
   useEffect(() => {
-    if (!__DEV__ || !ready || deviceEvalRequest) return;
+    if (!DEVICE_EVAL_ON || !ready || deviceEvalRequest) return;
     let cancelled = false;
     const check = async () => {
       if (cancelled || generatingRef.current) return;

@@ -35,6 +35,8 @@ export interface EvalRequest {
   confirmLargeModels?: boolean;
   /** Pipeline "answer" only: answer settings for this run; the device's are restored after. */
   answerSettings?: { quickFirst?: boolean; alwaysComplete?: boolean };
+  /** Pipeline "answer" only: retrieval performance arms for this run (src/rag/perfFlags.ts); restored after. */
+  perf?: { nativeZstd?: boolean; vectorCache?: boolean; sqlBatch?: boolean };
 }
 
 export type EvalRequestState = "accepted" | "running" | "done" | "failed";
@@ -79,7 +81,7 @@ export function parseEvalRequest(json: string): EvalRequest {
   if (raw.pipeline !== undefined && raw.pipeline !== "legacy" && raw.pipeline !== "answer") {
     throw new Error('"pipeline" must be "legacy" or "answer"');
   }
-  const answerOnly = ["questions", "answerAnyway", "evalSetVersion", "install", "answerSettings", "confirmLargeModels"].filter((k) => raw[k] !== undefined);
+  const answerOnly = ["questions", "answerAnyway", "evalSetVersion", "install", "answerSettings", "confirmLargeModels", "perf"].filter((k) => raw[k] !== undefined);
   if (raw.confirmLargeModels !== undefined && typeof raw.confirmLargeModels !== "boolean") throw new Error('"confirmLargeModels" must be a boolean');
   if (raw.pipeline !== "answer" && answerOnly.length) throw new Error(`${answerOnly.join(", ")} need "pipeline": "answer"`);
   if (raw.answerAnyway !== undefined && typeof raw.answerAnyway !== "boolean") throw new Error('"answerAnyway" must be a boolean');
@@ -98,9 +100,17 @@ export function parseEvalRequest(json: string): EvalRequest {
     if (bad) throw new Error('"answerSettings" must be { quickFirst?: boolean, alwaysComplete?: boolean }');
     answerSettings = { quickFirst: a.quickFirst, alwaysComplete: a.alwaysComplete };
   }
+  let perf: EvalRequest["perf"];
+  if (raw.perf !== undefined) {
+    const p = raw.perf;
+    const bad = typeof p !== "object" || p === null || Object.entries(p).some(([k, v]) => !["nativeZstd", "vectorCache", "sqlBatch"].includes(k) || typeof v !== "boolean");
+    if (bad) throw new Error('"perf" must be { nativeZstd?: boolean, vectorCache?: boolean, sqlBatch?: boolean }');
+    perf = { ...p };
+  }
   return {
     install,
     answerSettings,
+    perf,
     confirmLargeModels: raw.confirmLargeModels,
     requestId: raw.requestId,
     models: stringList(raw.models, "models"),
@@ -196,7 +206,7 @@ export function resolveAnswerRequest(request: EvalRequest, installed: CatalogMod
 }
 
 /** Every request field this build reads; echoed in the status so a CLI can spot a build older than its flags. */
-export const UNDERSTOOD_FIELDS = ["requestId", "models", "adaptive", "queries", "pipeline", "questions", "answerAnyway", "evalSetVersion", "install", "answerSettings", "confirmLargeModels"];
+export const UNDERSTOOD_FIELDS = ["requestId", "models", "adaptive", "queries", "pipeline", "questions", "answerAnyway", "evalSetVersion", "install", "answerSettings", "confirmLargeModels", "perf"];
 
 /**
  * Requested models answer() would silently replace (selectAnswerModel): too big for a low-RAM phone and not
