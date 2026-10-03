@@ -1,0 +1,7 @@
+{
+  "name": "boar-zstd",
+  "version": "0.1.0",
+  "description": "Local Expo module: synchronous zstd decompression (vendored libzstd 1.5.7 decoder) for knowledge-pack blocks.",
+  "main": "index.ts",
+  "license": "MIT"
+}

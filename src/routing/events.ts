@@ -16,6 +16,7 @@
  *
  * Pure types (no runtime deps) so UI code and tests can import it freely.
  */
+import type { RetrievalStages } from "../rag/retrievalStages";
 import type { RetrievedChunk } from "../rag/retrieve.types";
 
 export type AnswerTier = "instant" | "fast" | "deep";
@@ -55,6 +56,8 @@ export interface AnswerReceipt {
   ttftMs: number;
   totalMs: number;
   retrievalMs?: number;
+  /** Retrieval's time by stage, flags in effect included (src/rag/retrievalStages.ts). */
+  retrievalStages?: RetrievalStages;
   /** Prompt processing time as measured by llama.cpp (timings.prompt_ms). */
   prefillMs?: number;
   /** Prompt tokens evaluated for the final generation (timings.prompt_n), after context compression. */

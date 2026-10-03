@@ -121,6 +121,9 @@ import type { AnswerSettings } from "../models/settings";
 import type { ResearchOptions, ResearchProgress, ResearchResult } from "../services/orchestrator";
 import type { ExecutionOutcome, ExecutionTelemetryRecord, ModelResidency } from "../services/executionTelemetry.pure";
 import { smallTalkReply } from "./smallTalk";
+import { beginStages, endStages, type RetrievalStages } from "../rag/retrievalStages";
+import { perfFlags } from "../rag/perfFlags";
+import { zstdModuleAvailable } from "../rag/zstd";
 import { conditionCardText, conversationCondition, isCardEmergency } from "./conditionCards";
 
 /**
@@ -801,6 +804,8 @@ export function createAnswerer(deps: AnswerDeps) {
           })
           .catch(() => {});
       };
+      /** Where this answer's retrieval spent its time (src/rag/retrievalStages.ts), once it ran. */
+      let retrievalStages: RetrievalStages | undefined;
       const receipt = (over: Partial<AnswerReceipt> = {}): AnswerReceipt => ({
         modelId: genLlm?.id ?? "none",
         modelLabel: genLlm?.label ?? "",
@@ -809,6 +814,7 @@ export function createAnswerer(deps: AnswerDeps) {
         ttftMs: (firstVisibleAt ?? deps.now()) - t0,
         totalMs: deps.now() - t0,
         reasonCodes,
+        ...(retrievalStages ? { retrievalStages } : {}),
         ...over,
       });
       /** Set when the text differs from the streamed tokens (citations removed, CT-1). */
@@ -904,11 +910,13 @@ export function createAnswerer(deps: AnswerDeps) {
           const indexed = deps.knowledgeReady().catch(() => {});
           if ((await Promise.race([indexed, stopSignal])) === "stopped") return finish(genTier, "stopped", "", [], receipt({}));
         }
+        beginStages({ ...perfFlags(), zstdModule: zstdModuleAvailable() });
         raw = await deps.retrieve(searchQuery, gen?.retrieveK ?? 6).catch((e) => {
           console.warn("[answer] retrieval failed, answering without sources:", e?.message ?? e);
           return [] as RetrievedChunk[];
         });
         retrievalMs = deps.now() - rs;
+        retrievalStages = endStages();
       }
       if (stopRequested) return finish(genTier, "stopped", "", [], receipt({ retrievalMs }));
 
