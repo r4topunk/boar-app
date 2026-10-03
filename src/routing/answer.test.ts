@@ -534,6 +534,19 @@ describe("answer(): grounding guard (Prism Q-1, E-1)", () => {
     }
   });
 
+  it("CO hazard (EN): a generator in an attached garage gets the fixed safety fact, no model", async () => {
+    f = makeFake();
+    const { result } = await collect("Can I run my portable generator in the attached garage if I keep the door open?");
+    expect(f.generations).toHaveLength(0);
+    expect(result.receipt.reasonCodes).toContain("answer:safety-fact-co-hazard");
+    expect(result.text).toMatch(/^No\. Carbon monoxide/);
+    expect(result.text).toMatch(/even with the doors or windows open/);
+    expect(result.text).toMatch(/20 feet \(6 metres\)/);
+    f = makeFake();
+    const pt = await collect("Posso ligar o gerador na garagem com a porta aberta?");
+    expect(pt.result.receipt.reasonCodes).not.toContain("answer:safety-fact-co-hazard");
+  });
+
   it("leaves Portuguese questions alone (English sources can't be matched word for word)", async () => {
     f.retrieved = [CANBERRA];
     const { result } = await collect("Por que Canberra virou a capital da Austrália?");

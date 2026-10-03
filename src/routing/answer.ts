@@ -77,6 +77,7 @@ import { attributeCitations, checkCitations } from "./citations";
 import { calculate } from "./calculators";
 import { travelDistanceAnswer } from "./travelDistance";
 import { emergencyNumbersAnswer } from "./emergencyNumbers";
+import { coHazardAnswer, isCoHazardQuestion } from "./coHazard";
 import { isSnakebiteFirstAid, snakebiteFirstAidCard } from "./firstAidCards";
 import { DETECTOR_FLOOR } from "./emergencyHead";
 import type { LoadFailureKind } from "../inference/loadError";
@@ -364,7 +365,7 @@ export function createAnswerer(deps: AnswerDeps) {
     let signalStop: () => void = () => {};
     const stopSignal = new Promise<"stopped">((r) => (signalStop = () => r("stopped")));
     // Health, first aid or a disaster: the chat shows the emergency-services line (one classifier: this one).
-    const safety = isSafetyQuery(req.query);
+    const safety = isSafetyQuery(req.query) || isCoHazardQuestion(req.query);
     /** Whether the chat was already told that no strong source backs this answer. */
     let weakSourcesSent = false;
     const emit = (e: AnswerEvent) => {
@@ -636,6 +637,15 @@ export function createAnswerer(deps: AnswerDeps) {
           emit({ type: "token", answerId, tier: "instant", text: card });
           emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
           return { answerId, tier: "instant", outcome: "success", text: card, sources: [], receipt: r, cited: [] };
+        }
+        // CO hazard (EN): a fuel-burning device in a garage, tent or home is never a model answer (ship L3: "yes, with ventilation").
+        if (!isPortugueseQuestion(req.query) && !isSpanishQuestion(req.query) && isCoHazardQuestion(req.query)) {
+          const text = coHazardAnswer(req.query);
+          markVisible();
+          const r: AnswerReceipt = { modelId: "grounding-guard", modelLabel: "Safety facts (CDC)", tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: [...detectorCodes, "answer:safety-fact-co-hazard"] };
+          emit({ type: "token", answerId, tier: "instant", text });
+          emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
+          return { answerId, tier: "instant", outcome: "success", text, sources: [], receipt: r, cited: [] };
         }
         // A country's emergency numbers: a fixed table, never a guess (Sextant trv-001-pt).
         const numbers = emergencyNumbersAnswer(req.query, isPortugueseQuestion(req.query));
