@@ -547,6 +547,15 @@ describe("answer(): grounding guard (Prism Q-1, E-1)", () => {
     expect(pt.result.receipt.reasonCodes).not.toContain("answer:safety-fact-co-hazard");
   });
 
+  it("CO exposure with symptoms (generator in the garage + dizzy, no 'carbon monoxide') gets the CO card, not the generic line", async () => {
+    f = makeFake();
+    f.retrieved = [];
+    const { result } = await collect("Since we started the generator in the garage my head hurts and I feel dizzy and sick. What should I do?");
+    expect(f.generations).toHaveLength(0);
+    expect(result.receipt.reasonCodes).not.toContain("answer:safety-fact-co-hazard");
+    expect(result.text).toMatch(/Possible carbon monoxide poisoning: get everyone out into fresh air now/);
+  });
+
   it("leaves Portuguese questions alone (English sources can't be matched word for word)", async () => {
     f.retrieved = [CANBERRA];
     const { result } = await collect("Por que Canberra virou a capital da Austrália?");

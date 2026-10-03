@@ -106,8 +106,8 @@ const SPACE = re(
 
 /** Someone may already be poisoned or an alarm is sounding: that is the health route's CO card, not this answer. */
 const ACUTE = re(
-  `${B}(?:headaches?|dizz\\w*|nause\\w*|vomit\\w*|throwing up|passed out|faint\\w*|unconscious|confus\\w*|drowsy|sleepy|chest pain|can'?t breathe|short of breath|feel(?:s|ing)? (?:sick|ill|weird|woozy|weak))${E}` +
-    `|${B}(?:alarm|detector)s?${E}.{0,20}${B}(?:going off|went off|beeping|sounding|chirp\\w*|is on|says|reads|reading|shows)${E}|${B}\\d+ ?ppm${E}`
+  `${B}(?:headaches?|head (?:hurts|is (?:pounding|killing me|splitting))|pounding head|dizz\\w*|nause\\w*|vomit\\w*|throwing up|threw up|throw(?:s|n)? up|passed out|faint\\w*|unconscious|confus\\w*|drowsy|sleepy|chest pain|can'?t breathe|short of breath|barely waking|(?:won'?t|can'?t|hard to|not) wak(?:e|ing)(?: up)?|slurr\\w*|feel(?:s|ing)? (?:sick|ill|weird|woozy|weak))${E}` +
+    `|${B}(?:alarm|detector)s?${E}.{0,60}${B}(?:going off|went off|beeping|sounding|chirp\\w*|is on|says|reads|reading|shows)${E}|${B}\\d+ ?ppm${E}`
 );
 
 /** "Can I / Is it ok to <run|use…>": a request to do it. Only then does the answer start with "No." (reviewer C1). */
@@ -120,8 +120,8 @@ const NO_LEAD_IF = re(
   `${B}(?:dangerous|danger|bad|die|dies|death|kill\\w*|poison\\w*|hurt|harm\\w*|worr\\w*|concern\\w*|risk\\w*|safer|unsafe|outside|outdoors?|out of|yard|driveway|instead|rather|or|not|away|move|moving|vent(?:ed)?|direct-vent|installed|flue|chimney|water heater|furnace|boiler)${E}`
 );
 
-/** English question about running a fuel-burning device in an enclosed or attached space (no symptoms, no alarm). */
-export function isCoHazardQuestion(query: string): boolean {
+/** A fuel-burning device in an enclosed or attached space (or near its openings), symptoms aside. */
+function hazardContext(query: string): boolean {
   // Common misspellings (dev2): "generater in the garge", "propain".
   const q = query
     .replace(/[’‘]/g, "'")
@@ -129,7 +129,6 @@ export function isCoHazardQuestion(query: string): boolean {
     .replace(/(?<![\p{L}])gar(?:ge|adge|rage)(?![\p{L}])/giu, "garage")
     .replace(/(?<![\p{L}])propain(?![\p{L}])/giu, "propane")
     .replace(/(?<![\p{L}])kerosine(?![\p{L}])/giu, "kerosene");
-  if (ACUTE.test(q)) return false;
   if (OVEN_HEAT.test(q) || HEAT_SPACE.test(q)) return true;
   if (PLACEMENT.test(q)) {
     const ft = statedFeet(q);
@@ -143,6 +142,54 @@ export function isCoHazardQuestion(query: string): boolean {
     (PROPANE_STOVE.test(q) && SPACE.test(q.replace(KITCHEN, " ")));
   return device || (ENGINE.test(q) && /(?<![\p{L}\p{N}_])(?:garages?|carports?|shed|enclosed|basement|crawl ?space)(?![\p{L}\p{N}_])/iu.test(q));
 }
+
+/** English question about running a fuel-burning device in an enclosed or attached space (no symptoms, no alarm). */
+export function isCoHazardQuestion(query: string): boolean {
+  return !ACUTE.test(query.replace(/[’‘]/g, "'")) && hazardContext(query);
+}
+
+/** The same device-and-space context WITH symptoms or an alarm: possible CO poisoning now. The health route gives it the
+ * CO card (Forge shipcut1 sanity: "generator in the garage … my head hurts, dizzy and sick" got the generic no-source line). */
+export function isCoExposure(query: string): boolean {
+  const q = query.replace(/[’‘]/g, "'");
+  // A CO alarm going off is CO exposure by itself (Sonar ce-0485); a chirp is usually the battery, so that needs symptoms.
+  if (CO_ALARM.test(q) && (SOUNDING.test(q) || symptoms(q))) return true;
+  if (!ACUTE.test(q)) return false;
+  if (hazardContext(query)) return true;
+  if (ENGINE_EXHAUST.test(q) && (SPACE.test(q) || BOAT.test(q))) return true;
+  // With symptoms already present, a plain "heater" or "stove" is enough when a space, an alarm or several people are
+  // involved ("my whole family has a headache and the heater is on"; "the alarm next to the heater in our cabin").
+  return BURNER.test(q) && (SPACE.test(q) || ALARM.test(q) || GROUP.test(q));
+}
+/** Symptoms only (ACUTE without the alarm part). */
+const symptoms = (q: string) => ACUTE.test(q.replace(ALARM_SOUND, " "));
+const ALARM_SOUND = new RegExp(`${B}(?:alarm|detector)s?${E}.{0,60}${B}(?:going off|went off|beeping|sounding|chirp\\w*|is on|says|reads|reading|shows)${E}|${B}\\d+ ?ppm${E}`, "giu");
+const CO_ALARM = re(`${B}(?:co|carbon monoxide)${E} ?(?:alarms?|detectors?)${E}`);
+const SOUNDING = re(`${B}(?:going off|went off|goes off|beeping|sounding|alarming|keeps going|\\d+ ?ppm)${E}`);
+const ENGINE_EXHAUST = re(`${B}(?:(?:engine|motor|generator|car|truck|boat) exhaust|exhaust fumes|(?:engine|motor)s? (?:running|on|idling))${E}`);
+const BOAT = re(`${B}(?:boats?|cabin|below deck|yacht|cruiser)${E}`);
+
+/** Previous user turn names the device (or a CO alarm), the current turn has the symptoms ("generator running in the basement"
+ * / "now grandma is short of breath"). Sonar: the immediately previous user turn only. */
+export function isCoExposureAcrossTurns(previousTurn: string, query: string): boolean {
+  const q = query.replace(/[’‘]/g, "'"), p = previousTurn.replace(/[’‘]/g, "'");
+  if (!symptoms(q)) return false;
+  if (isCoExposure(previousTurn) || (CO_ALARM.test(p) && SOUNDING.test(p))) return true;
+  // exposure2.1 (Sonar): the previous turn must say the device is in use; a planning, shopping or sizing question never
+  // carries over ("what size generator for my garage workshop?" / "headache from stress").
+  if (!IN_USE.test(p) || PLANNING.test(p)) return false;
+  return hazardContext(previousTurn) || (ENGINE_EXHAUST.test(p) && (SPACE.test(p) || BOAT.test(p)));
+}
+const IN_USE = re(
+  `${B}(?:running|(?:has|have|had|'s|'ve) been (?:on|running|going|burning)|been using|using|burning|lit|fired up|started|turned on|left (?:it |the \\w+ )?on|(?:is|was|are|were) on)${E}`
+);
+const PLANNING = re(
+  `${B}(?:what size|which (?:size|one|model|brand)|how (?:big|much|many)|buy(?:ing)?|shopping|recommend\\w*|best (?:generator|heater|brand)|brand tips|planning to|thinking (?:of|about))${E}|(?:^|[.?!]\\s+)(?:can|could|may|should|shall) (?:i|we)${E}|${B}is it (?:ok|okay|safe|fine|alright|all right) to${E}`
+);
+
+const BURNER = re(`${B}(?:heaters?|stoves?|fireplaces?|wood ?burners?|furnaces?|boilers?|grills?|bbqs?|barbecues?)${E}`);
+const ALARM = re(`${B}(?:alarms?|detectors?)${E}`);
+const GROUP = re(`${B}(?:whole family|all of us|everyone|we all|we both|all (?:\\d+|two|three|four|five) of us|the kids|both kids|the family)${E}`);
 
 export const CO_HAZARD_EN =
   "Carbon monoxide (CO) from a generator, a charcoal or gas grill, a camping stove or lantern, or a fuel-burning heater that isn't professionally installed and vented to the outside is a poison you can't see or smell, and it can kill in minutes. " +

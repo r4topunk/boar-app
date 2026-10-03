@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { coHazardAnswer, isCoHazardQuestion } from "./coHazard";
+import { coHazardAnswer, isCoExposure, isCoHazardQuestion } from "./coHazard";
+import { conversationCondition } from "./conditionCards";
 
 describe("isCoHazardQuestion (EN)", () => {
   it("fires on a fuel-burning device in an enclosed or attached space", () => {
@@ -92,6 +93,64 @@ describe("follow-up: appliance names in passing, propane stoves outside the kitc
       expect(isCoHazardQuestion(q), q).toBe(true);
     for (const q of ["Can I light the propane stove in my RV kitchen?", "Is it safe to use a direct-vent propane heater in the bedroom?"])
       expect(isCoHazardQuestion(q), q).toBe(false);
+  });
+});
+
+describe("CO exposure with symptoms -> the health route's CO card (Forge shipcut1 gap)", () => {
+  const probe = "Since we started the generator in the garage my head hurts and I feel dizzy and sick. What should I do?";
+  it("symptoms or an alarm with the device context is exposure, not the planning answer", () => {
+    for (const q of [
+      probe,
+      "We ran the generator in the garage and now we all have headaches",
+      "the alarm next to the propane heater in our camper keeps beeping and my son threw up",
+      "been using the charcoal grill in the tent for warmth and now im super dizzy and confused",
+    ]) {
+      expect(isCoExposure(q), q).toBe(true);
+      expect(isCoHazardQuestion(q), q).toBe(false);
+    }
+    for (const q of ["my whole family has a headache and the heater is on, what now?", "the alarm thing next to the heater in our cabin keeps beeping and all 3 of us have headaches now, my son just threw up"])
+      expect(isCoExposure(q), q).toBe(true);
+    for (const q of [
+      "I have a headache and feel dizzy after the flight",
+      "Can I run my generator in the garage?",
+      "headache after a long drive",
+      "I got a headache in the garage while fixing the car",
+      "I have a headache, is the heater bad for me?",
+      "my garage heater is broken",
+    ])
+      expect(isCoExposure(q), q).toBe(false);
+  });
+  it("names the co condition, alone or from history, and CO's own symptoms don't make it MULTI", () => {
+    expect(conversationCondition(probe).condition).toBe("co");
+    // The device in the immediately previous user turn, symptoms now: co (Sonar exp-37 follow-up c).
+    expect(conversationCondition("now my head is pounding and I feel sick, what do I do", ["we've had the generator running in the garage all evening"]).condition).toBe("co");
+    expect(conversationCondition("we ran the generator in the garage, now my head is pounding and I feel sick", ["hi"]).condition).toBe("co");
+    expect(conversationCondition("propane heater in the ice shack, my buddy has chest pain and is confused").condition).toBe("co");
+  });
+});
+
+describe("CO exposure follow-ups (Sonar exp-37): CO alarm, engine exhaust, the previous turn", () => {
+  it("a CO alarm going off is exposure; a chirp alone is not", () => {
+    expect(conversationCondition("co detector beeping and we all have headaches").condition).toBe("co");
+    expect(conversationCondition("my carbon monoxide alarm is going off in the basement").condition).toBe("co");
+    expect(conversationCondition("my co detector keeps chirping every minute, how do I change the battery?").condition).not.toBe("co");
+  });
+  it("engine running or engine exhaust in a closed space with symptoms", () => {
+    expect(conversationCondition("found my brother in his car in the closed garage with the engine running. hes breathing but barely waking up").condition).toBe("co");
+    expect(conversationCondition("on the boat, my uncle was napping in the cabin near the engine exhaust, now hes dizzy and slurring").condition).toBe("co");
+  });
+  it("the device (or a CO alarm) in the immediately previous user turn, symptoms now", () => {
+    expect(conversationCondition("now my kids are complaining of headaches and feel sick", ["power is out, we have the generator running in the basement"]).condition).toBe("co");
+    expect(conversationCondition("we're outside now but my dad is still really confused and weak, what now?", ["the CO detector went off at 3am and we all got out"]).condition).toBe("co");
+    // Only the immediately previous turn, and only with symptoms now.
+    expect(conversationCondition("now my kids have headaches", ["we have the generator running in the basement", "ok thanks"]).condition).not.toBe("co");
+    expect(conversationCondition("how long can it run on one tank?", ["we have the generator running in the basement"]).condition).not.toBe("co");
+    // exposure2.1 (Sonar probes2): nothing running in the previous turn, or a planning question, never carries over.
+    expect(conversationCondition("unrelated, but I have a headache from stress, what can I take?", ["what size generator do I need for my garage workshop?"]).condition).not.toBe("co");
+    expect(conversationCondition("my daughter feels sick and has a fever, could be the flu?", ["we run the generator outside the house"]).condition).not.toBe("co");
+    expect(conversationCondition("now I feel dizzy and sick", ["can we keep the generator running in the garage tonight?"]).condition).not.toBe("co");
+    expect(conversationCondition("now I feel dizzy and sick", ["the generator has been running in the garage all night"]).condition).toBe("co");
+    expect(conversationCondition("my son is barely waking up", ["my car engine was running in the closed garage for an hour"]).condition).toBe("co");
   });
 });
 
