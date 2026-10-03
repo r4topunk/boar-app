@@ -16,11 +16,13 @@ const COUNTRIES: CountryNumbers[] = [
   { names: /\b(brazil|brasil)\b/i, en: "Brazil: police 190, ambulance (SAMU) 192, fire 193.", pt: "Brasil: polícia 190, ambulância (SAMU) 192, bombeiros 193." },
   { names: /\b(portugal)\b/i, en: "Portugal: 112 (police, ambulance and fire).", pt: "Portugal: 112 (polícia, ambulância e bombeiros)." },
   { names: /\b(spain|espanha)\b/i, en: "Spain: 112 (all emergencies).", pt: "Espanha: 112 (todas as emergências)." },
-  { names: /\b(france|fran[çc]a)\b/i, en: "France: 112, or ambulance (SAMU) 15, police 17, fire 18.", pt: "França: 112, ou ambulância (SAMU) 15, polícia 17, bombeiros 18." },
+  // hotfix 2026-10-03: "franca" (PT/ES "frank", the city of Franca) is not France
+  { names: /(?<![\p{L}])(?:france|frança)(?![\p{L}])/iu, en: "France: 112, or ambulance (SAMU) 15, police 17, fire 18.", pt: "França: 112, ou ambulância (SAMU) 15, polícia 17, bombeiros 18." },
   { names: /\b(germany|alemanha)\b/i, en: "Germany: ambulance and fire 112, police 110.", pt: "Alemanha: ambulância e bombeiros 112, polícia 110." },
   { names: /\b(italy|it[áa]lia)\b/i, en: "Italy: 112 (all emergencies).", pt: "Itália: 112 (todas as emergências)." },
   { names: /\b(united kingdom|uk|england|scotland|wales|reino unido|inglaterra|esc[óo]cia)\b/i, en: "United Kingdom: 999 or 112.", pt: "Reino Unido: 999 ou 112." },
-  { names: /\b(united states|usa|u\.s\.|estados unidos|eua)\b/i, en: "United States: 911.", pt: "Estados Unidos: 911." },
+  // hotfix 2026-10-03: lowercase "usa" is PT/ES "uses"
+  { names: /(?<![\p{L}])(?:[Uu]nited [Ss]tates|UNITED STATES|[Ee]stados [Uu]nidos|ESTADOS UNIDOS|EUA|eua|USA|U\.S\.|EE\.? ?UU\.?)(?![\p{L}])/u, en: "United States: 911.", pt: "Estados Unidos: 911." },
   { names: /\b(canada|canad[áa])\b/i, en: "Canada: 911.", pt: "Canadá: 911." },
   { names: /\b(mexico|m[ée]xico)\b/i, en: "Mexico: 911.", pt: "México: 911." },
   { names: /\b(argentina)\b/i, en: "Argentina: 911 (police), ambulance 107, fire 100.", pt: "Argentina: 911 (polícia), ambulância 107, bombeiros 100." },
