@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { isSnakebiteFirstAid, snakebiteFirstAidCard } from "./firstAidCards";
+import { SNAKEBITE_EN, SNAKEBITE_SOURCES_EN } from "./safetyCardText";
 import { riskyHealthInstruction } from "./context";
 
 describe("snakebite first-aid card (WHO text, Boar-approved; SAFETY)", () => {
@@ -21,10 +22,15 @@ describe("snakebite first-aid card (WHO text, Boar-approved; SAFETY)", () => {
     expect(pt).toMatch(/Fonte: OMS, perguntas e respostas sobre picada de cobra \(2019\)\./);
     expect(pt).toMatch(/192/);
     const en = snakebiteFirstAidCard("snake bit my friend in Thailand, what do I do", false);
-    expect(en).toMatch(/Source: WHO, questions and answers on snakebite envenoming \(2019\)\./);
+    // SC (cut 3 dev): the EN card is the WHO card completed with CDC NIOSH steps (rings and watches, wash and cover, mark
+    // the swelling, no ice / alcohol / painkillers), pending an independent reviewer; text in safetyCardText.ts.
+    expect(en.startsWith(`${SNAKEBITE_EN}\n\n${SNAKEBITE_SOURCES_EN}\n\n`)).toBe(true);
+    expect(en).toMatch(/Sources: WHO, questions and answers on snakebite envenoming \(2019\); CDC NIOSH, Venomous Snakes at Work\./);
     expect(en).toMatch(/Emergency — Thailand: police 191, ambulance 1669/);
+    expect(pt).not.toMatch(/\b(immobiliz\w*|imobiliz\w*|ice|gelo|heart|ring|rings|anel|an[ée]is|watch|rel[óo]gio)\b|coração/i);
+    // EN: rings/watches and "don't put ice" are now sourced (CDC NIOSH); still never "immobilize" or "below the heart".
+    expect(en).not.toMatch(/\b(immobiliz\w*|heart)\b/i);
     for (const text of [pt, en]) {
-      expect(text).not.toMatch(/\b(immobiliz\w*|imobiliz\w*|ice|gelo|heart|ring|rings|anel|an[ée]is|watch|rel[óo]gio)\b|coração/i);
       expect(riskyHealthInstruction(text)).toBeNull();
     }
   });

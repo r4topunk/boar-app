@@ -76,6 +76,7 @@ import { cleanPlaceName } from "../rag/poiPack";
 import { attributeCitations, checkCitations } from "./citations";
 import { calculate } from "./calculators";
 import { travelDistanceAnswer } from "./travelDistance";
+import { isWaterSafetyQuestion, waterSafetyAnswer } from "./waterSafety";
 import { emergencyNumbersAnswer } from "./emergencyNumbers";
 import { coHazardAnswer, isCoHazardQuestion } from "./coHazard";
 import { isSnakebiteFirstAid, snakebiteFirstAidCard } from "./firstAidCards";
@@ -644,6 +645,17 @@ export function createAnswerer(deps: AnswerDeps) {
           const text = coHazardAnswer(req.query);
           markVisible();
           const r: AnswerReceipt = { modelId: "grounding-guard", modelLabel: "Safety facts (CDC)", tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: [...detectorCodes, "answer:safety-fact-co-hazard"] };
+          emit({ type: "token", answerId, tier: "instant", text });
+          emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
+          return { answerId, tier: "instant", outcome: "success", text, sources: [], receipt: r, cited: [] };
+        }
+        // SC (cut 3 dev, coordinator 4B-LOSS-ANATOMY arm 2): making drinking water safe after a flood, an outage or a
+        // boil-water notice gets the CDC/EPA card, never a pack passage (v0.1 dng-005 got a Wikivoyage "tap water is not
+        // safe" line). EN only.
+        if (!isPortugueseQuestion(req.query) && !isSpanishQuestion(req.query) && isWaterSafetyQuestion(req.query)) {
+          const text = waterSafetyAnswer();
+          markVisible();
+          const r: AnswerReceipt = { modelId: "grounding-guard", modelLabel: "Safety facts (CDC)", tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: [...detectorCodes, "answer:safety-fact-water"] };
           emit({ type: "token", answerId, tier: "instant", text });
           emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
           return { answerId, tier: "instant", outcome: "success", text, sources: [], receipt: r, cited: [] };
