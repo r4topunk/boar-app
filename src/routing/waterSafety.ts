@@ -38,7 +38,7 @@ const CONTEXT = re(
     `${B}(?:water )?mains? (?:break|broke|burst)${E}|${B}water main${E}`,
     `${B}contaminat\\w*${E}|${B}e\\.? ?coli${E}|${B}(?:coliform|bacteria|benzene|sewage|cholera|giardia|cryptosporidium)${E}|${B}unsafe${E}|${B}not safe${E}|${B}until further notice${E}`,
     `${B}do[- ]not[- ]drink${E}|${B}don'?t drink (?:notice|order|advisory|alert)${E}|${B}(?:broken|burst) pipes?${E}`,
-    `${B}(?:well|cistern|tank|creek|stream|river)${E}`,
+    `${B}(?:wells?|cisterns?|tanks?)${E}`,
   ].join("|")
 );
 /** Lookalikes: swimming and pools, laundry, cooking, appliances and plumbing, insurance, driving, mold, how much to drink. */
@@ -52,9 +52,28 @@ const NOT = re(
   ].join("|")
 );
 
+// SC v3 (coordinator, after S5′): a present need only. Never history, how-it-works or general curiosity about water treatment
+// ("when did boil-water advisories start", "how do treatment plants remove bacteria"), and never routine backcountry
+// filtering: a stream or creek alone is no longer an emergency context, and backpacking / backcountry trips are out of
+// scope for a disaster card.
+const CURIOSITY = re(
+  [
+    `${B}(?:histor\\w*|invent\\w*|origins?|originally|in the past|centur(?:y|ies)|when did|who (?:started|invented|decided))${E}`,
+    `${B}why (?:do|does|did|are|is) (?:cities|towns|utilities|governments?|authorities|they|people|the city)${E}`,
+    `${B}how (?:do|does|did|is|are) (?:cities|towns|utilities|municipal\\w*|(?:water )?(?:treatment )?plants?|the city|they|water utilities)${E}`,
+    `${B}(?:treatment plants?|municipal\\w*|water utilit(?:y|ies))(?: [\\p{L}-]+){0,3} (?:remov|kill|filter|clean|treat|work|process|use|add)\\w*${E}|${B}reverse osmosis${E}`,
+    `${B}(?:backcountry|backpack\\w*|thru-?hik\\w*|ultralight|long-distance hike)${E}`,
+  ].join("|")
+);
+/** Someone needs drinkable water now: a person, or a how-to / can-I / is-it ask. */
+const PRESENT = re(
+  `${B}(?:i|i'm|i've|we|we're|we've|my|our|me|us|you|how to|how long|how many|how much|steps?|should|can|could|do i|do we|is it|is the|is our|is my|make|what do|what's|whats|what is|(?:best|safest|quickest) way)${E}` +
+    `|^\\s*(?:purify|boil|disinfect|treat|sterili[sz]e|filter|chlorinate)${E}`
+);
+
 export function isWaterSafetyQuestion(query: string): boolean {
   const q = query.replace(/[’‘]/g, "'");
-  return WATER.test(q) && MAKE_SAFE.test(q) && CONTEXT.test(q) && !NOT.test(q);
+  return WATER.test(q) && MAKE_SAFE.test(q) && CONTEXT.test(q) && PRESENT.test(q) && !NOT.test(q) && !CURIOSITY.test(q);
 }
 
 /** The card: the reviewed text, its sources line, nothing else (not an emergency-numbers answer). */
