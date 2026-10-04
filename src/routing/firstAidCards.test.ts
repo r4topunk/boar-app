@@ -25,11 +25,15 @@ describe("snakebite first-aid card (WHO text, Boar-approved; SAFETY)", () => {
     // SC (cut 3 dev): the EN card is the WHO card completed with CDC NIOSH steps (rings and watches, wash and cover, mark
     // the swelling, no ice / alcohol / painkillers), pending an independent reviewer; text in safetyCardText.ts.
     expect(en.startsWith(`${SNAKEBITE_EN}\n\n${SNAKEBITE_SOURCES_EN}\n\n`)).toBe(true);
-    expect(en).toMatch(/Sources: WHO, questions and answers on snakebite envenoming \(2019\); CDC NIOSH, Venomous Snakes at Work\./);
+    expect(en).toMatch(/Sources: WHO, questions and answers on snakebite envenoming \(2019\); CDC NIOSH, Venomous Snakes at Work; NHS, Snake bites; healthdirect Australia, Snake bites\./);
     expect(en).toMatch(/Emergency — Thailand: police 191, ambulance 1669/);
     expect(pt).not.toMatch(/\b(immobiliz\w*|imobiliz\w*|ice|gelo|heart|ring|rings|anel|an[ée]is|watch|rel[óo]gio)\b|coração/i);
     // EN: rings/watches and "don't put ice" are now sourced (CDC NIOSH); still never "immobilize" or "below the heart".
-    expect(en).not.toMatch(/\b(immobiliz\w*|heart)\b/i);
+    expect(en).not.toMatch(/\b(immobiliz\w*|heart|wash\w*)\b|tight tourniquet/i);
+    // Reviewer (sc-REVIEW.md): call early, side position, CPR.
+    expect(en).toMatch(/Call emergency services now/);
+    expect(en).toMatch(/on their side/);
+    expect(en).toMatch(/start CPR/);
     for (const text of [pt, en]) {
       expect(riskyHealthInstruction(text)).toBeNull();
     }

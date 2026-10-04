@@ -2038,7 +2038,7 @@ describe("answer(): water safety card (SC, cut 3 dev)", () => {
     f.deps.emergencyScore = async () => ({ p: 0.374, fire: true });
     const { result } = await collect("After a flood the tap water might be contaminated. How do I make water safe to drink?");
     expect(result.receipt.reasonCodes).toEqual(["detector:p=0.374", "detector:fire", "answer:safety-fact-water"]);
-    expect(result.receipt.modelLabel).toBe("Safety facts (CDC)");
+    expect(result.receipt.modelLabel).toBe("Safety facts (CDC, EPA)");
     expect(result.text).toMatch(/^Use bottled water/);
     expect(f.generations).toHaveLength(0);
   });

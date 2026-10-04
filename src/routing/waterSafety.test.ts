@@ -32,6 +32,12 @@ describe("water safety card (SC, cut 3 dev; text NOT YET REVIEWED)", () => {
     expect(waterSafetyAnswer()).toBe(`${WATER_SAFETY_EN}\n\n${WATER_SAFETY_SOURCES_EN}`);
     expect(waterSafetyAnswer()).toMatch(/rolling boil for 1 minute/);
     expect(waterSafetyAnswer()).toMatch(/8 drops per gallon/);
+    // Reviewer (sc-REVIEW.md): EPA's lower altitude threshold, the 1% bleach dose, the chlorine-smell check, the contact.
+    expect(waterSafetyAnswer()).toMatch(/3 minutes if you are above 1,000 metres/);
+    expect(waterSafetyAnswer()).not.toMatch(/6,500|2,000 metres/);
+    expect(waterSafetyAnswer()).toMatch(/health department/);
+    expect(waterSafetyAnswer()).toMatch(/for 1% bleach, add 10 drops per litre or 40 drops per gallon/);
+    expect(waterSafetyAnswer()).toMatch(/smell slightly of chlorine/);
   });
 });
 
