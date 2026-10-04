@@ -657,7 +657,7 @@ export function createAnswerer(deps: AnswerDeps) {
         if (!isPortugueseQuestion(req.query) && !isSpanishQuestion(req.query) && isWaterSafetyQuestion(req.query)) {
           const text = waterSafetyAnswer();
           markVisible();
-          const r: AnswerReceipt = { modelId: "grounding-guard", modelLabel: "Safety facts (CDC)", tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: [...detectorCodes, "answer:safety-fact-water"] };
+          const r: AnswerReceipt = { modelId: "grounding-guard", modelLabel: "Safety facts (CDC, EPA)", tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: [...detectorCodes, "answer:safety-fact-water"] };
           emit({ type: "token", answerId, tier: "instant", text });
           emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
           return { answerId, tier: "instant", outcome: "success", text, sources: [], receipt: r, cited: [] };
