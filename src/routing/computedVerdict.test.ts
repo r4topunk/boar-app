@@ -22,11 +22,9 @@ describe("CV router: what fires", () => {
     expect(routeVerdict("Did the French Revolution start before 1800?")).toMatchObject({ kind: "year", op: "before", year: 1800 });
     expect(routeVerdict("Was the Panama Canal opened before World War II?")).toMatchObject({ kind: "compare", q: "year", events: true });
   });
-  it("superlative yes/no, with its scope and qualifier", () => {
-    expect(routeVerdict("Is the Danube the longest river in Europe?")).toMatchObject({ kind: "superlative", q: "length", category: "river", scope: "in Europe" });
-    expect(routeVerdict("Is Lake Superior the biggest freshwater lake in the world by volume?")).toMatchObject({ kind: "superlative", q: "volume", by: "volume" });
-    expect(routeVerdict("Is Vatican City the smallest country in the world?")).toMatchObject({ kind: "superlative", dir: "min", q: "area" });
-    expect(routeVerdict("Is the blue whale the largest animal that has ever lived?")).toMatchObject({ kind: "superlative", q: "mass" });
+  it("Revision 1: superlative and rank questions are not routed (they go to the normal path)", () => {
+    for (const q of ["Is the Danube the longest river in Europe?", "Is Lake Superior the biggest freshwater lake in the world by volume?", "Is Vatican City the smallest country in the world?", "Is the blue whale the largest animal that has ever lived?", "Is Texas the largest US state by area?"])
+      expect(routeVerdict(q), q).toBeNull();
   });
   it("a figure given in the question for one entity is kept, not asked", () => {
     const p = routeVerdict("Is Mount Rainier (14,411 ft) taller than Mont Blanc?");
@@ -165,19 +163,6 @@ describe("CV verdicts: unit math and rendering", () => {
     const s = await run("Which is older, the Colosseum or the Parthenon?", "80 | AD\n438 | BC");
     expect(s?.winner).toBe("the Parthenon");
   });
-  it("superlative: the model's own top list decides; the leader is named", async () => {
-    const reply = "Volga | 3,531 | km\nDanube | 2,850 | km\nUral | 2,428 | km\nDanube | 2,850 | km";
-    const r = await run("Is the Danube the longest river in Europe?", reply);
-    expect(r?.yes).toBe(false);
-    expect(r?.winner).toBe("Volga");
-    expect(r?.verdict).toBe("No. The Danube is not the longest river in Europe; Volga is ahead of it.");
-    const y = await run("Is the Volga the longest river in Europe?", reply);
-    expect(y?.yes).toBe(true);
-  });
-  it("superlative: an item the model left out of its top 3 is judged by its own line", async () => {
-    const r = await run("Is the Nile the longest river in Africa?", "Congo | 4,700 | km\nNiger | 4,180 | km\nZambezi | 2,574 | km\nNile | 6,650 | km");
-    expect(r?.yes).toBe(true);
-  });
   it("ratio compare: 12,742 km is not more than twice 6,779 km", async () => {
     const r = await run("is earth's diameter more than twice the diameter of mars", "12742 | km | -\n6779 | km | -");
     expect(r?.yes).toBe(false);
@@ -212,10 +197,6 @@ describe("CV abstains (null: the normal path answers)", () => {
   });
   it("a figure of the wrong family for the question (a mass for a height) abstains", async () => {
     expect(await run("Is Mount Everest taller than 8,000 m?", "8849 | kg | -")).toBeNull();
-  });
-  it("superlative with a single usable line, or a tie with the leader, abstains", async () => {
-    expect(await run("Is the Danube the longest river in Europe?", "Volga | ? | ?\nDanube | ? | ?")).toBeNull();
-    expect(await run("Is the Danube the longest river in Europe?", "Volga | 2,850 | km\nUral | 2,428 | km\nOb | 2,000 | km\nDanube | 2,850 | km")).toBeNull();
   });
   it("a failing model call abstains instead of throwing", async () => {
     const r = await computedVerdictAnswer("Which is denser, gold or lead?", async () => {

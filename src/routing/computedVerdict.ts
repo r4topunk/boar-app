@@ -558,7 +558,7 @@ export function routeVerdict(query: string): VerdictPlan | null {
     routeDistance(p) ??
     routeDate(p) ??
     routeThreshold(p) ??
-    routeSuperlative(p) ??
+    // Revision 1: superlative / rank questions ("is X the largest ...") are not routed: they need the true global holder, which the 4B recalls badly.
     routeCompareYesNo(p) ??
     routeCompareWhich(p)
   );
