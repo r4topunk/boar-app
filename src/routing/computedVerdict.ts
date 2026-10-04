@@ -78,6 +78,8 @@ export interface ComputedVerdict {
   verdict: string;
   yes: boolean | null;
   winner: string | null;
+  /** The facts lines (without the "- " bullets), for the CVH hint. */
+  facts: string[];
 }
 
 /* ───────────────────────────── router ───────────────────────────── */
@@ -999,6 +1001,17 @@ export function constrainSentences(reply: string, allowed: string): string {
   return keep.join(" ");
 }
 
+/**
+ * CVH: the computed verdict as one added instruction for the normal answer path (the verdict and the model's recalled
+ * figures; the model keeps its own explanation and citations, and may contradict a figure its sources contradict).
+ */
+export function verdictHint(cv: Pick<ComputedVerdict, "verdict" | "facts">): string {
+  return (
+    `A computed check from your recalled figures says: ${cv.verdict.trim()} Facts: ${cv.facts.join("; ")}. ` +
+    "Lead with this verdict if it is consistent with your sources; keep your usual explanation and citations."
+  );
+}
+
 export interface RunOptions {
   /** Skip the optional model sentences (L0 timing, tests). */
   noSentences?: boolean;
@@ -1048,5 +1061,5 @@ export async function answerPlan(plan: VerdictPlan, generate: Generate, opts: Ru
       // the verdict and the facts stand without them
     }
   }
-  return { kind: computed.kind, text, verdict: computed.verdict, yes: computed.yes, winner: computed.winner };
+  return { kind: computed.kind, text, verdict: computed.verdict, yes: computed.yes, winner: computed.winner, facts: computed.facts };
 }

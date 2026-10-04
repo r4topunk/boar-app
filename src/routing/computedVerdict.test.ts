@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computedVerdictAnswer, constrainSentences, factsPrompt, parseFacts, routeVerdict, sameName } from "./computedVerdict";
+import { computedVerdictAnswer, constrainSentences, factsPrompt, parseFacts, routeVerdict, sameName, verdictHint } from "./computedVerdict";
 
 /** A fake model: the facts call gets `facts`, the optional sentence call gets `sentences`. */
 const fake = (facts: string, sentences = "") => async (system: string) => (system.startsWith("Write one") ? sentences : facts);
@@ -234,5 +234,16 @@ describe("CV names", () => {
     expect(sameName("US", "United States of America")).toBe(true);
     expect(sameName("South Sudan", "Sudan")).toBe(true); // subset by design; the superlative then reads the item's own line
     expect(sameName("Lake Baikal", "Lake Superior")).toBe(false);
+  });
+});
+
+describe("verdictHint (CVH)", () => {
+  it("carries the verdict and the facts, and asks to lead with the verdict only if consistent with sources", async () => {
+    const cv = await computedVerdictAnswer("Which is taller, Everest or K2?", async () => "8849 | m | 2020\n8611 | m | 2020", { noSentences: true });
+    expect(cv?.facts).toEqual(["Everest: height 8,849 m", "K2: height 8,611 m"]);
+    expect(verdictHint(cv!)).toBe(
+      "A computed check from your recalled figures says: Everest is taller than K2. Facts: Everest: height 8,849 m; K2: height 8,611 m. " +
+        "Lead with this verdict if it is consistent with your sources; keep your usual explanation and citations."
+    );
   });
 });

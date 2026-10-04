@@ -77,7 +77,7 @@ import { attributeCitations, checkCitations } from "./citations";
 import { calculate } from "./calculators";
 import { travelDistanceAnswer } from "./travelDistance";
 import { verdictGuard } from "./verdictGuard";
-import { computedVerdictAnswer } from "./computedVerdict";
+import { computedVerdictAnswer, verdictHint } from "./computedVerdict";
 import { arithmeticAnswer } from "./arithmetic";
 import { emergencyNumbersAnswer } from "./emergencyNumbers";
 import { coHazardAnswer, isCoHazardQuestion } from "./coHazard";
@@ -1267,32 +1267,34 @@ export function createAnswerer(deps: AnswerDeps) {
         finalText = stripped;
         return stripped;
       };
-      // CV (cut 3 dev, coordinator CV-criterion): a verdict question computable from numbers (two-entity comparison, a number or a
-      // year threshold, "is X the largest ...?") asks the 4B for the figures only; the engine computes the verdict and renders
-      // verdict + Facts + at most 2 constrained sentences. EN, fast tier, no health, card or detector fire. Any parse failure,
-      // unknown unit or tie abstains here and the normal path below answers.
+      // CVH (cut 3 dev, coordinator CVH-criterion): where CV (router, facts call, sanity guard) would have answered, the
+      // computed verdict goes to the normal answer path below as one added instruction instead of replacing the answer.
+      // EN, fast tier, no health, card or detector fire. Any abstain leaves the prompt exactly as cut 3 builds it.
+      let cvHint: string | undefined;
       if (!health && !pt && !isSpanishQuestion(req.query) && !learned?.fire && genTier !== "deep" && gen.mode !== "multipass" && !req.reuseSources?.length && !req.place) {
         let cvDone: Awaited<ReturnType<typeof computedVerdictAnswer>> = null;
         try {
-          cvDone = await computedVerdictAnswer(req.query, (system, user, maxTokens) =>
-            deps.engine.generate({
-              ...taskRequest(system, user, "Reply:", deps.engine.hasEmbeddedChatTemplate()),
-              nPredict: maxTokens,
-              temperature: 0,
-              enableThinking: false,
-            })
+          cvDone = await computedVerdictAnswer(
+            req.query,
+            (system, user, maxTokens) =>
+              deps.engine.generate({
+                ...taskRequest(system, user, "Reply:", deps.engine.hasEmbeddedChatTemplate()),
+                nPredict: maxTokens,
+                temperature: 0,
+                enableThinking: false,
+              }),
+            { noSentences: true }
           );
         } catch (e: any) {
           console.warn("[answer] computed verdict failed, normal path:", e?.message ?? e);
         }
         if (stopRequested) return finish(genTier, "stopped", "", [], receipt({ retrievalMs, loadMs }));
         if (cvDone) {
-          reasonCodes.push("answer:computed-verdict", `cv:${cvDone.kind}`);
-          markVisible();
-          emit({ type: "token", answerId, tier: genTier, text: cvDone.text });
-          return finish(genTier, "success", cvDone.text, [], receipt({ retrievalMs, loadMs, totalMs: deps.now() - t0 }));
+          reasonCodes.push("answer:cv-hint", `cv:${cvDone.kind}`);
+          cvHint = verdictHint(cvDone);
         }
       }
+      const answerStyleReminder = cvHint ? [styleReminder, cvHint].filter(Boolean).join("\n") : styleReminder;
 
       try {
         if (gen.mode === "multipass") {
@@ -1350,8 +1352,8 @@ export function createAnswerer(deps: AnswerDeps) {
           text = withoutModelReferences(
             await deps.engine.generate(
               useTemplate
-                ? { ...common, messages: deps.assembleChatMessages(req.query, sources, ctx.systemPrompt, ctx.history, styleReminder) }
-                : { ...common, prompt: deps.assemblePrompt(req.query, sources, ctx.systemPrompt, ctx.history, styleReminder) }
+                ? { ...common, messages: deps.assembleChatMessages(req.query, sources, ctx.systemPrompt, ctx.history, answerStyleReminder) }
+                : { ...common, prompt: deps.assemblePrompt(req.query, sources, ctx.systemPrompt, ctx.history, answerStyleReminder) }
             )
           );
           if (health) {

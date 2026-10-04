@@ -2083,49 +2083,53 @@ describe("answer(): SBt reviewed snakebite text (cut-3 final candidate)", () => 
   });
 });
 
-describe("answer(): computed verdict (CV, cut 3 dev)", () => {
-  const factsReply = (system: string) => (system.startsWith("Write one") ? "" : "8849 | m | 2020\n8611 | m | 2020");
-  it("a verdict question is answered from the model's figures: verdict, Facts, no sources, one reason code", async () => {
+describe("answer(): computed verdict as a hint (CVH, cut 3 dev)", () => {
+  const FACTS = "8849 | m | 2020\n8611 | m | 2020";
+  const HINT = /A computed check from your recalled figures says: Everest is taller than K2\. Facts: Everest: height 8,849 m; K2: height 8,611 m\. Lead with this verdict if it is consistent with your sources; keep your usual explanation and citations\./;
+  /** Runs one question; the first call is the facts call when the question routes, the last is the answer call. */
+  async function run(q: string, factsReply: string) {
     f.installed = [lfm];
     f.activeId = "lfm8";
     f.retrieved = [];
-    f.deps.engine.generate = async (opts) => factsReply(opts.messages?.[0]?.content ?? "");
-    const { events, result } = await collect("Which is taller, Everest or K2?");
-    expect(result.text).toMatch(/^Everest is taller than K2\.\n\nFacts:\n- Everest: height 8,849 m\n- K2: height 8,611 m/);
-    expect(result.receipt.reasonCodes).toEqual(expect.arrayContaining(["answer:computed-verdict", "cv:compare"]));
-    expect(result.sources).toEqual([]);
-    expect(events.find((e) => e.type === "done")).toMatchObject({ outcome: "success" });
-  });
-  it("uses a short, deterministic, no-thinking call", async () => {
-    f.installed = [lfm];
-    f.activeId = "lfm8";
-    f.retrieved = [];
-    const seen: GenerateOptions[] = [];
+    const calls: GenerateOptions[] = [];
     f.deps.engine.generate = async (opts) => {
-      seen.push(opts);
-      return factsReply(opts.messages?.[0]?.content ?? "");
+      calls.push(opts);
+      return calls.length === 1 && opts.enableThinking === false && opts.temperature === 0 ? factsReply : "Everest is taller. It is 8,849 m.";
     };
-    await collect("Which is taller, Everest or K2?");
-    expect(seen[0]).toMatchObject({ temperature: 0, enableThinking: false });
-    expect(seen[0].nPredict).toBeLessThanOrEqual(96);
-  });
-  it("abstains to the normal path when the figures don't parse", async () => {
-    f.installed = [lfm];
-    f.activeId = "lfm8";
-    f.retrieved = [];
-    f.deps.engine.generate = async () => "Everest is taller, I think.";
-    const { result } = await collect("Which is taller, Everest or K2?");
-    expect(result.text).toMatch(/Everest is taller, I think\.$/);
+    const { result } = await collect(q);
+    return { calls, result, answerPrompt: JSON.stringify(calls[calls.length - 1].messages ?? calls[calls.length - 1].prompt) };
+  }
+  it("a routed question with parsed facts: the normal answer call carries the verdict hint, and the answer is the model's", async () => {
+    const { calls, result, answerPrompt } = await run("Which is taller, Everest or K2?", FACTS);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({ temperature: 0, enableThinking: false });
+    expect(calls[0].nPredict).toBeLessThanOrEqual(96);
+    expect(answerPrompt).toMatch(HINT);
+    expect(result.receipt.reasonCodes).toEqual(expect.arrayContaining(["answer:cv-hint", "cv:compare"]));
     expect(result.receipt.reasonCodes).not.toContain("answer:computed-verdict");
+    expect(result.text).toMatch(/Everest is taller\. It is 8,849 m\.$/);
+    expect(result.text).not.toMatch(/Facts:/);
+  });
+  it("abstain (facts do not parse): the answer prompt has no hint and is cut 3's, byte for byte", async () => {
+    const abstain = await run("Which is taller, Everest or K2?", "Everest is taller, I think.");
+    expect(abstain.calls).toHaveLength(2);
+    expect(abstain.answerPrompt).not.toContain("computed check");
+    expect(abstain.result.receipt.reasonCodes.some((c) => c === "answer:cv-hint" || c.startsWith("cv:"))).toBe(false);
+    // hint case minus the hint sentence == abstain case: nothing else about the prompt changed
+    const hinted = await run("Which is taller, Everest or K2?", FACTS);
+    const bare = hinted.answerPrompt.replace(/\\n?A computed check from your recalled figures[^"]*?citations\./, "");
+    expect(bare).toBe(abstain.answerPrompt);
+  });
+  it("a question the router does not take: one call, no hint", async () => {
+    const { calls, answerPrompt } = await run("Why is the sky blue?", FACTS);
+    expect(calls).toHaveLength(1);
+    expect(answerPrompt).not.toContain("computed check");
   });
   it("never on a health question or a PT question", async () => {
-    f.installed = [lfm];
-    f.activeId = "lfm8";
-    f.retrieved = [];
-    f.deps.engine.generate = async () => "8849 | m | 2020\n8611 | m | 2020";
     for (const q of ["Is it safe to take more than 2 pills taller than a tree?", "Qual é maior, o Everest ou o K2?"]) {
-      const { result } = await collect(q);
-      expect(result.receipt.reasonCodes).not.toContain("answer:computed-verdict");
+      const { answerPrompt, result } = await run(q, FACTS);
+      expect(answerPrompt).not.toContain("computed check");
+      expect(result.receipt.reasonCodes).not.toContain("answer:cv-hint");
     }
   });
 });
