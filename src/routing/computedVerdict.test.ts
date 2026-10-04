@@ -73,18 +73,32 @@ describe("CV router: negatives (it never fires on these)", () => {
 });
 
 describe("CV facts: prompt and parser", () => {
-  it("asks only for what the question did not give, one numbered line per item", () => {
+  it("asks only for what the question did not give, the items by name (an index would be echoed back as the figure)", () => {
     const p = routeVerdict("Which is taller, K2 or Kangchenjunga?")!;
     const f = factsPrompt(p)!;
-    expect(f.user).toMatch(/1\. K2\n2\. Kangchenjunga/);
-    expect(f.system).toMatch(/<number> \| <unit>/);
+    expect(f.user).toMatch(/Items:\n- K2\n- Kangchenjunga$/);
+    expect(f.user).not.toMatch(/^\s*1\./m);
+    expect(f.system).toMatch(/<item name> \| <number> \| <unit>/);
     const g = factsPrompt(routeVerdict("Kilimanjaro vs Mount Whitney (14,505 ft) - which summit is higher?")!)!;
-    expect(g.user).toMatch(/1\. Kilimanjaro$/);
+    expect(g.user).toMatch(/Items:\n- Kilimanjaro$/);
   });
   it("parses '<number> | <unit> | <year>' lines, tolerating an index, a name, bullets and commas", () => {
     const r = parseFacts("1. 8,611 | m | 2020\n- K2 | 8586 | m | -\n", 2, "height");
     expect(r[0]?.base).toBe(8611);
     expect(r[1]?.base).toBe(8586);
+  });
+  it("maps lines to items by the name they echo, whatever the order, and by position when they don't", () => {
+    const r = parseFacts("Lead | 11.34 | g/cm3 | -\nGold | 19.3 | g/cm3 | -", ["Gold", "Lead"], "density");
+    expect(r[0]?.raw).toBe(19.3);
+    expect(r[1]?.raw).toBe(11.34);
+    const p = parseFacts("19.3 | g/cm3 | -\n11.34 | g/cm3 | -", ["Gold", "Lead"], "density");
+    expect(p[0]?.raw).toBe(19.3);
+    expect(p[1]?.raw).toBe(11.34);
+  });
+  it("a scale word leads the unit: '1412 | million', '9.98 | million km²', '3.9 | trillion | USD'", () => {
+    expect(parseFacts("China | 1412 | million | 2023", ["China"], "population")[0]?.base).toBe(1.412e9);
+    expect(parseFacts("Canada | 9.98 | million km² | 2023", ["Canada"], "area")[0]?.base).toBeCloseTo(9.98e12, -6);
+    expect(parseFacts("France | 3.05 | trillion | 2023", ["France"], "gdp")[0]?.base).toBeCloseTo(3.05e12, -6);
   });
   it("a decimal that looks like a list index is not eaten (19.3, not 3)", () => {
     expect(parseFacts("19.3 | g/cm3 | -", 1, "density")[0]?.raw).toBe(19.3);

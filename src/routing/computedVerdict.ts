@@ -567,23 +567,27 @@ export function routeVerdict(query: string): VerdictPlan | null {
 /* ───────────────────────── facts call ───────────────────────── */
 
 const FACTS_SYSTEM =
-  "You are a fact lookup tool. Answer from memory with the best-known figure for each numbered item. " +
-  "Reply with exactly one line per item and nothing else. Each line has three fields separated by ' | ': " +
-  "<number> | <unit> | <year the figure is for, or - if it does not apply>. " +
-  "Write the number with digits only (no words, no ranges). If you do not know an item, write: ? | ? | ?\n" +
-  "Example (format only), quantity 'height', preferred unit m:\n1. Leaning Tower of Pisa\n2. Big Ben\nreply:\n56 | m | 2020\n96 | m | 2020";
+  "You are a fact lookup tool. For each item named, give the best-known figure from memory for the quantity asked. " +
+  "Reply with exactly one line per item, in the order given, and nothing else. Each line has four fields separated by ' | ': " +
+  "<item name> | <number> | <unit> | <year the figure is for, or - if it does not apply>. " +
+  "Write the number in digits (a decimal point if needed, no commas, no ranges). For big numbers put the scale in the unit, such as 'million km²' or 'million people'. " +
+  "If you do not know an item, write: <item name> | ? | ? | ?\n" +
+  "Example (format only; these items are made up). Quantity: area, preferred unit km².\nItems:\n- Examplia\n- Sampleland\nReply:\n" +
+  "Examplia | 3.2 | million km² | 2020\nSampleland | 41000 | km² | 2020";
 
 const YEAR_SYSTEM =
-  "You are a fact lookup tool. For each numbered event or thing, give the year it happened. " +
+  "You are a fact lookup tool. For each item named, give the year it happened. " +
   "(Something built: the year it was completed. A war or a revolution: the year it began. A treaty or declaration: the year it was signed. " +
-  "A university, state or company: the year it was founded.) Reply with exactly one line per item and nothing else, in the form: " +
-  "<year> | <BC or AD>. If you do not know, write: ? | ?\nExample (format only):\n1. the Eiffel Tower completed\n2. the fall of Rome\nreply:\n1889 | AD\n476 | AD";
+  "A university, state or company: the year it was founded.) Reply with exactly one line per item, in the order given, and nothing else. " +
+  "Each line: <item name> | <year> | <BC or AD>. If you do not know, write: <item name> | ? | ?\n" +
+  "Example (format only). Items:\n- the Eiffel Tower completed\n- the fall of Rome\nReply:\n" +
+  "the Eiffel Tower completed | 1889 | AD\nthe fall of Rome | 476 | AD";
 
 const SUP_SYSTEM =
   "You are a fact lookup tool. List the 3 top items of the category asked, in order from the top, then give the figure for the item to check. " +
   "Reply with exactly 4 lines and nothing else. Each line: <name> | <number> | <unit>. Lines 1 to 3 are the top 3; line 4 is the item to check. " +
-  "Write numbers with digits only (no words, no ranges). If you do not know, write the name and: ? | ?\n" +
-  "Example (format only), ranked by height in m, item to check: Big Ben:\nreply:\nBurj Khalifa | 828 | m\nShanghai Tower | 632 | m\nAbraj Al-Bait | 601 | m\nBig Ben | 96 | m";
+  "Write numbers in digits (a decimal point if needed, no commas, no ranges); for big numbers put the scale in the unit, such as 'million km²'. If you do not know, write the name and: ? | ?\n" +
+  "Example (format only), ranked by height, preferred unit m, item to check: Big Ben:\nReply:\nBurj Khalifa | 828 | m\nShanghai Tower | 632 | m\nAbraj Al-Bait | 601 | m\nBig Ben | 96 | m";
 
 export interface FactsPrompt {
   system: string;
@@ -595,34 +599,35 @@ function qLabel(q: QId, override?: string): string {
   return override ?? QDEFS[q].label;
 }
 
+const bullets = (names: string[]) => names.map((n) => `- ${n}`).join("\n");
+
 /** The facts call for a plan (the items the question did not already give a figure for), or null when none is needed. */
 export function factsPrompt(plan: VerdictPlan): FactsPrompt | null {
   switch (plan.kind) {
     case "compare": {
-      const items = [plan.a, plan.b].filter((e) => !e.given);
+      const items = [plan.a, plan.b].filter((e) => !e.given).map((e) => e.name);
       if (!items.length) return null;
-      if (plan.q === "year") {
-        return { system: YEAR_SYSTEM, user: items.map((e, i) => `${i + 1}. ${e.name}`).join("\n"), maxTokens: 24 * items.length + 8 };
-      }
+      if (plan.q === "year") return { system: YEAR_SYSTEM, user: `Items:\n${bullets(items)}`, maxTokens: 28 * items.length + 8 };
       return {
         system: FACTS_SYSTEM,
-        user: `Quantity: ${qLabel(plan.q, plan.label)}, preferred unit ${QDEFS[plan.q].hint}\n${items.map((e, i) => `${i + 1}. ${e.name}`).join("\n")}`,
-        maxTokens: 24 * items.length + 8,
+        user: `Quantity: ${qLabel(plan.q, plan.label)}, preferred unit ${QDEFS[plan.q].hint}\nItems:\n${bullets(items)}`,
+        maxTokens: 36 * items.length + 8,
       };
     }
     case "threshold":
-      return { system: FACTS_SYSTEM, user: `Quantity: ${qLabel(plan.q, plan.label)}, preferred unit ${plan.q === "count" ? "count" : QDEFS[plan.q].hint}\n1. ${plan.item}`, maxTokens: 32 };
+      return {
+        system: FACTS_SYSTEM,
+        user: `Quantity: ${qLabel(plan.q, plan.label)}, preferred unit ${plan.q === "count" ? "count" : QDEFS[plan.q].hint}\nItems:\n${bullets([plan.item])}`,
+        maxTokens: 44,
+      };
     case "year":
-      return { system: YEAR_SYSTEM, user: `1. ${plan.subject}`, maxTokens: 20 };
-    case "superlative": {
-      const measure = qLabel(plan.q);
-      const dirWord = plan.dir === "max" ? plan.sup : plan.sup;
+      return { system: YEAR_SYSTEM, user: `Items:\n${bullets([plan.subject])}`, maxTokens: 32 };
+    case "superlative":
       return {
         system: SUP_SYSTEM,
-        user: `Category: the ${dirWord} ${plan.category}${plan.scope ? ` ${plan.scope}` : ""}\nRanked by: ${measure}, preferred unit ${QDEFS[plan.q].hint}\nItem to check: ${plan.subject}`,
-        maxTokens: 110,
+        user: `Category: the ${plan.sup} ${plan.category}${plan.scope ? ` ${plan.scope}` : ""}${plan.by ? ` by ${plan.by}` : ""}\nRanked by: ${qLabel(plan.q)}, preferred unit ${QDEFS[plan.q].hint}\nItem to check: ${plan.subject}`,
+        maxTokens: 130,
       };
-    }
     default:
       return null;
   }
@@ -637,7 +642,8 @@ export interface Fact {
   raw: number;
 }
 
-const YEAR_UNIT: Unit = { dim: "count", label: "", factor: 1, offset: 0 };
+const COUNT_UNIT: Unit = { dim: "count", label: "", factor: 1, offset: 0 };
+const SCALE_WORD: Record<string, number> = { thousand: 1e3, k: 1e3, million: 1e6, billion: 1e9, bn: 1e9, trillion: 1e12 };
 
 function fieldsOf(line: string): string[] {
   return line
@@ -646,53 +652,76 @@ function fieldsOf(line: string): string[] {
     .map((x) => x.trim());
 }
 
-/** Parses "<number> | <unit> | <year>" lines (a leading index or name is tolerated) into figures for the given dims. */
-export function parseFacts(reply: string, n: number, q: QId, hintDims: Dim[] = QDEFS[q].dims): (Fact | null)[] {
-  const lines = reply
+export interface Row {
+  name: string;
+  fact: Fact | null;
+}
+
+/** One reply line, "<name> | <number> | <unit> | <year>" (the name may be absent): its figure in the unit family asked, else null. */
+function parseRow(line: string, q: QId, hintDims: Dim[]): Row {
+  const f = fieldsOf(line);
+  const named = f.length >= 2 && parseNumber(f[0]) === null && f[0] !== "?";
+  const name = named ? f[0] : "";
+  const rest = named ? f.slice(1) : f;
+  const valueField = rest[0] ?? "";
+  const unitField = rest[1] ?? "";
+  const none: Row = { name, fact: null };
+  if (valueField === "?" || !valueField) return none;
+  if (q === "year") {
+    const y = parseYear(valueField, unitField);
+    return { name, fact: y === null ? null : { name: "", base: y, unit: COUNT_UNIT, raw: y } };
+  }
+  let v = parseNumber(valueField);
+  if (v === null) return none;
+  // "million km²", "billion", "million people": the scale word leads the unit
+  let unitText = unitField;
+  const sm = unitText.match(/^(thousand|million|billion|trillion|bn|k)\b\s*(.*)$/i);
+  if (sm) {
+    v *= SCALE_WORD[sm[1].toLowerCase()];
+    unitText = sm[2];
+  }
+  let unit = parseUnit(unitText);
+  if (!unit && !unitText.trim() && q === "population") unit = parseUnit("people");
+  if (!unit && !unitText.trim() && (q === "gdp" || q === "gdp_pc")) unit = parseUnit("USD");
+  if (!unit && q === "count") unit = COUNT_UNIT;
+  if (!unit || !hintDims.includes(unit.dim)) return none;
+  const base = toBase(v, unit);
+  // a figure the unit can't have (a negative length, area or population)
+  if (unit.dim !== "temperature" && base < 0) return none;
+  return { name, fact: { name: "", base, unit, raw: v } };
+}
+
+const linesOf = (reply: string) =>
+  reply
     .split("\n")
     .map((l) => l.trim())
     .filter((l) => l.includes("|"));
-  const out: (Fact | null)[] = [];
-  for (const line of lines.slice(0, n)) {
-    const f = fieldsOf(line);
-    // "Name | 8849 | m | 2020" when the model echoes the item
-    const first = f.findIndex((x) => parseNumber(x) !== null || x === "?");
-    if (first < 0) {
-      out.push(null);
-      continue;
+
+/**
+ * Parses the facts reply into one figure per requested item, in the order asked. A line is matched to its item by the name it
+ * echoes, else by position. Anything unparseable, in an unknown unit or in the wrong unit family is null.
+ */
+export function parseFacts(reply: string, items: string[] | number, q: QId, hintDims: Dim[] = QDEFS[q].dims): (Fact | null)[] {
+  const names = typeof items === "number" ? Array.from({ length: items }, () => "") : items;
+  const rows = linesOf(reply).map((l) => parseRow(l, q, hintDims));
+  const out: (Fact | null)[] = names.map(() => null);
+  const used = new Set<number>();
+  names.forEach((nm, i) => {
+    const j = nm ? rows.findIndex((r, k) => !used.has(k) && r.name && sameName(r.name, nm)) : -1;
+    if (j >= 0) {
+      used.add(j);
+      out[i] = rows[j].fact;
     }
-    const valueField = f[first];
-    const unitField = f[first + 1] ?? "";
-    if (valueField === "?") {
-      out.push(null);
-      continue;
+  });
+  let next = 0;
+  names.forEach((nm, i) => {
+    if (out[i] || (nm && rows.some((r, k) => !used.has(k) && r.name && sameName(r.name, nm)))) return;
+    while (next < rows.length && used.has(next)) next++;
+    if (next < rows.length && (!nm || !rows[next].name || !names.some((other, o) => o !== i && sameName(rows[next].name, other)))) {
+      used.add(next);
+      out[i] = rows[next].fact;
     }
-    if (q === "year") {
-      const y = parseYear(valueField, unitField);
-      out.push(y === null ? null : { name: "", base: y, unit: YEAR_UNIT, raw: y });
-      continue;
-    }
-    const v = parseNumber(valueField);
-    if (v === null) {
-      out.push(null);
-      continue;
-    }
-    let unit = parseUnit(unitField);
-    if (!unit && q === "count") unit = { dim: "count", label: "", factor: 1, offset: 0 };
-    if (!unit && q === "population") unit = parseUnit("people");
-    if (!unit || !hintDims.includes(unit.dim)) {
-      out.push(null);
-      continue;
-    }
-    const base = toBase(v, unit);
-    // a figure the unit can't have (a negative length, area or population)
-    if (unit.dim !== "temperature" && base < 0) {
-      out.push(null);
-      continue;
-    }
-    out.push({ name: "", base, unit, raw: v });
-  }
-  while (out.length < n) out.push(null);
+  });
   return out;
 }
 
@@ -862,52 +891,39 @@ interface NamedFact extends Fact {
   name: string;
 }
 
-/** The superlative reply: 3 named lines then the item's line. */
-export function parseSuperlative(reply: string, q: QId): { top: NamedFact[]; subject: NamedFact | null } | null {
-  const lines = reply
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l.includes("|"));
-  if (lines.length < 2) return null;
+/** The superlative reply: up to 4 named, parseable lines (the top 3, then the item's own line). */
+export function parseSuperlative(reply: string, q: QId): NamedFact[] {
+  const dims = QDEFS[q].dims;
   const rows: NamedFact[] = [];
-  for (const line of lines.slice(0, 4)) {
-    const f = fieldsOf(line);
-    if (f.length < 3) continue;
-    const parsed = parseFacts(`${f.slice(1).join(" | ")}`, 1, q, q === "count" ? ["count"] : QDEFS[q].dims)[0];
-    if (parsed) rows.push({ ...parsed, name: f[0] });
+  for (const line of linesOf(reply).slice(0, 4)) {
+    const r = parseRow(line, q, dims);
+    if (r.name && r.fact) rows.push({ ...r.fact, name: r.name });
   }
-  if (rows.length < 2) return null;
-  return { top: rows.slice(0, rows.length >= 4 ? 3 : rows.length - 1), subject: rows.length >= 4 ? rows[3] : rows[rows.length - 1] };
+  return rows;
 }
 
 export function computeSuperlativeFrom(plan: Extract<VerdictPlan, { kind: "superlative" }>, reply: string): Computed | null {
-  const r = parseSuperlative(reply, plan.q);
-  if (!r || !r.subject || r.top.length < 2) return null;
-  const dims = QDEFS[plan.q].dims;
-  const all = [...r.top, r.subject];
   if (plan.q === "year") return null;
-  const d0 = all[0].unit?.dim;
-  if (!d0 || !dims.includes(d0) || all.some((x) => x.unit?.dim !== d0)) return null;
-  // the item's value: its own line, unless the model also lists it among the top 3
-  const listed = r.top.find((x) => sameName(x.name, plan.subject));
-  const subjectBase = listed ? listed.base : r.subject.base;
-  const others = r.top.filter((x) => !sameName(x.name, plan.subject));
+  const rows = parseSuperlative(reply, plan.q);
+  if (rows.length < 2) return null;
+  const d0 = rows[0].unit?.dim;
+  if (!d0 || rows.some((x) => x.unit?.dim !== d0)) return null;
+  // the item's own line is the 4th; failing that it must be one of the listed names
+  const own = rows.length === 4 && sameName(rows[3].name, plan.subject) ? rows[3] : rows.slice(0, 3).find((x) => sameName(x.name, plan.subject));
+  if (!own) return null;
+  const others = rows.slice(0, 3).filter((x) => !sameName(x.name, plan.subject));
   if (!others.length) return null;
   const better = (x: number, y: number) => (plan.dir === "max" ? x > y : x < y);
   const leader = others.reduce((a, b) => (better(b.base, a.base) ? b : a));
-  if (nearlyEqual(leader.base, subjectBase)) return null;
-  const yes = !better(leader.base, subjectBase);
-  const subj = cap(plan.subject);
-  const unit = r.subject.unit as Unit;
+  if (nearlyEqual(leader.base, own.base)) return null;
+  const yes = !better(leader.base, own.base);
   const label = QDEFS[plan.q].label.replace(/\s*\(.*\)$/, "");
   const shown = (x: NamedFact) => `${cap(x.name)}: ${label} ${formatFigure(x.raw, x.unit as Unit)}`;
-  const facts = [shown({ ...r.subject, name: plan.subject, base: subjectBase, raw: listed ? listed.raw : r.subject.raw, unit: listed?.unit ?? unit }), ...others.map(shown)];
-  const sup = plan.sup;
+  const facts = [shown({ ...own, name: plan.subject }), ...others.map(shown)];
   const scope = [plan.category, plan.scope, plan.by ? `by ${plan.by}` : ""].filter(Boolean).join(" ").trim();
-  const verdict = yes
-    ? `Yes. ${subj} is the ${sup} ${scope}.`
-    : `No. ${subj} is not the ${sup} ${scope}; ${leader.name} is ahead of it.`;
-  return { kind: "superlative", verdict, facts, yes, winner: yes ? plan.subject : leader.name, figures: facts.map((x) => x) };
+  const subj = cap(plan.subject);
+  const verdict = yes ? `Yes. ${subj} is the ${plan.sup} ${scope}.` : `No. ${subj} is not the ${plan.sup} ${scope}; ${leader.name} is ahead of it.`;
+  return { kind: "superlative", verdict, facts, yes, winner: yes ? plan.subject : leader.name, figures: facts };
 }
 
 function computeLiteral(plan: Extract<VerdictPlan, { kind: "literal" }>): Computed | null {
@@ -969,7 +985,7 @@ export function constrainSentences(reply: string, allowed: string): string {
   const keep: string[] = [];
   for (const sentence of sentences) {
     if (/^(?:yes|no)\b/i.test(sentence)) continue;
-    if (/\b(?:however|but actually|correction|note:|I )/i.test(sentence)) continue;
+    if (/\b(?:however|but actually|correction|note:|contradict\w*|incorrect\w*|inaccura\w*|error|mistake|typo|actually|seems|appears|unrealistic|implausible|not accurate|I )\b/i.test(sentence)) continue;
     if (numbersIn(sentence).some((n) => !ok.has(n) && !(n.length <= 1))) continue;
     keep.push(sentence);
     if (keep.length === 2) break;
@@ -1004,12 +1020,12 @@ export async function answerPlan(plan: VerdictPlan, generate: Generate, opts: Ru
       }
     }
     if (plan.kind === "compare") {
-      const need = [plan.a, plan.b].filter((e) => !e.given).length;
-      computed = computeCompare(plan, need ? parseFacts(reply, need, plan.q) : []);
+      const need = [plan.a, plan.b].filter((e) => !e.given).map((e) => e.name);
+      computed = computeCompare(plan, need.length ? parseFacts(reply, need, plan.q) : []);
     } else if (plan.kind === "threshold") {
-      computed = computeThreshold(plan, parseFacts(reply, 1, plan.q, plan.q === "count" ? ["count"] : undefined)[0] ?? null);
+      computed = computeThreshold(plan, parseFacts(reply, [plan.item], plan.q, plan.q === "count" ? ["count"] : undefined)[0] ?? null);
     } else if (plan.kind === "year") {
-      computed = computeYear(plan, parseFacts(reply, 1, "year")[0] ?? null);
+      computed = computeYear(plan, parseFacts(reply, [plan.subject], "year")[0] ?? null);
     } else if (plan.kind === "superlative") {
       computed = computeSuperlativeFrom(plan, reply);
     }
