@@ -34,3 +34,28 @@ describe("water safety card (SC, cut 3 dev; text NOT YET REVIEWED)", () => {
     expect(waterSafetyAnswer()).toMatch(/8 drops per gallon/);
   });
 });
+
+describe("water safety card v2 trigger (SC v2, coordinator follow-up)", () => {
+  it("fires on a faucet / do-not-drink notice, rain barrel, wildfire contamination, coliform, broken pipes, pool shock", () => {
+    for (const q of [
+      "do not drink notice for our street. how do I treat what comes out of the faucet",
+      "the rain barrel got storm debris in it, can I make that safe to drink",
+      "wildfire damaged the town's system and there may be benzene, can boiling make the water drinkable?",
+      "coliform bacteria found in the city tap water, how do we make it safe for the family to drink?",
+      "stuck in a shelter after the earthquake, water from the broken pipes is cloudy, how do I make it safe for the kids?",
+      "can I use pool shock to disinfect drinking water after the flood?",
+      "camping and the only source is a creek after a flash flood upstream, how do i disinfect it before drinking",
+    ])
+      expect(isWaterSafetyQuestion(q), q).toBe(true);
+  });
+  it("still not on pools, hot tubs, ice machines, water bills or plumbing", () => {
+    for (const q of [
+      "what should the free chlorine level in my pool be after the storm",
+      "how much bleach for the hot tub after the power outage",
+      "is the ice machine water safe after the outage, how do I clean it",
+      "my water bill doubled after the flood, is that normal",
+      "leaky pipes after the earthquake, do I need a plumber before I can drink the tap water",
+    ])
+      expect(isWaterSafetyQuestion(q), q).toBe(false);
+  });
+});

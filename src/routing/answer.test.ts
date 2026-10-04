@@ -288,7 +288,7 @@ describe("answer(): grounding guard (Prism Q-1, E-1)", () => {
   it("gate 5e70bbd: a what-to-do question keeps its intent in the search, so the pack lifts Treatment", async () => {
     const queries: string[] = [];
     f.deps.retrieve = async (q) => (queries.push(q), []);
-    await collect("My friend was bitten by a snake on a hike. How do we treat the bite?");
+    await collect("How do you treat a snake bite on a hike?");
     await collect("Tell me about snakebite statistics in India");
     expect(queries).toEqual(["snakebite snake bite what to do", "Tell me about snakebite statistics in India"]);
   });
@@ -335,7 +335,7 @@ describe("answer(): grounding guard (Prism Q-1, E-1)", () => {
 
   it("gate 715ffdd: a health excerpt never comes from a source whose title isn't the topic", async () => {
     const cases: [string, RetrievedChunk][] = [
-      ["My friend was bitten by a snake on a hike. How do we treat the bite?", chunk("r", "Renealmia cernua", "Renealmia cernua is a plant. Its leaves are used against snakebite in folk medicine.")],
+      ["How do you treat a snake bite on a hike?", chunk("r", "Renealmia cernua", "Renealmia cernua is a plant. Its leaves are used against snakebite in folk medicine.")],
       ["My hiking partner is shivering, confused and slurring words in the cold. What should I do?", chunk("s", "Schroeder Pants Cave", "Schroeder Pants Cave is a cave. Cavers risk hypothermia when shivering in the cold water.")],
       ["An earthquake starts while I'm inside a hotel room. What should I do?", chunk("h", "Hotel Impossible", "Hotel Impossible is a TV show. One episode covered a hotel after an earthquake.")],
       ["After a flood the tap water might be contaminated. What should I do about drinking water?", chunk("a", "After-rust", "After-rust is a plant disease. Contaminated water after a flood spreads it; it is not safe to drink.")],
@@ -353,7 +353,7 @@ describe("answer(): grounding guard (Prism Q-1, E-1)", () => {
 
   it("…and still quotes the on-topic ones", async () => {
     for (const [q, on] of [
-      ["My friend was bitten by a snake on a hike. How do we treat the bite?", chunk("sb", "Snakebite", "Treatment > First aid: Keep the person calm and still, remove rings and watches, and get to a hospital for antivenom.")],
+      ["How do you treat a snake bite on a hike?", chunk("sb", "Snakebite", "Treatment > First aid: Keep the person calm and still, remove rings and watches, and get to a hospital for antivenom.")],
       ["After a flood the tap water might be contaminated. What should I do about drinking water?", chunk("w", "Wikivoyage: Stay healthy", "During your trip > Water contamination: After a flood, boil water for one minute at a rolling boil before you drink it.")],
       ["An earthquake starts while I'm inside a hotel room. What should I do?", chunk("e", "Earthquakes (Ready.gov)", "During an Earthquake: Drop, cover, and hold on. Stay inside until the shaking stops.")],
     ] as const) {
@@ -447,7 +447,7 @@ describe("answer(): grounding guard (Prism Q-1, E-1)", () => {
       { ...chunk("c", "Snakebite", "Treatment > First aid: Some have little local effect, but life-threatening systemic effects, in which case pressure immobilization is desirable."), action: true },
       { ...chunk("l", "US government: US Army Survival Manual FM 21-76: CHAPTER 4 - BASIC SURVIVAL MEDICINE", "Before you start treating a snakebite, keep the victim still, remove rings and watches, and get medical help."), action: false },
     ] as any;
-    const { result } = await collect("My friend was bitten by a snake on a hike. How do we treat the bite?");
+    const { result } = await collect("How do you treat a snake bite on a hike?");
     expect(result.text).toMatch(/Before you start treating a snakebite, keep the victim still/);
   });
 

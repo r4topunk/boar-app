@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { conditionCardText, pickCondition, regexCondition } from "./conditionCards";
+import { conditionCardText, conversationCondition, pickCondition, regexCondition } from "./conditionCards";
 import { noHealthSourceAnswer } from "./context";
 
 describe("first-aid condition cards v0.1 (Compass, FROZEN e0730060…)", () => {
@@ -37,5 +37,13 @@ describe("first-aid condition cards v0.1 (Compass, FROZEN e0730060…)", () => {
     expect(conditionCardText("snakebite", "snake bit me", false)).toMatch(/^Snakebite, first aid/);
     expect(conditionCardText("unknown", "x", false)).toBeNull();
     expect(conditionCardText("co", "x", false)).not.toBe(noHealthSourceAnswer(false));
+  });
+});
+
+describe("snakebite condition v2 (SC v2, EN)", () => {
+  it("named snakes biting, 'the snake that bit', a snake + 'suck the venom' -> snakebite; a scorpion + venom stays scorpion", () => {
+    for (const q of ["cobra bit my uncle in the village in india", "pit viper bite in costa rica, hiking guide is gone", "should i catch the snake that bit him so the doctors know?", "should I suck the venom out?? its my brother it just happened, snake in the grass"])
+      expect(conversationCondition(q, []).condition, q).toBe("snakebite");
+    expect(conversationCondition("scorpion stung my toddler in mexico, should we suck the venom", []).condition).toBe("scorpion");
   });
 });

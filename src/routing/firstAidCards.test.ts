@@ -35,3 +35,28 @@ describe("snakebite first-aid card (WHO text, Boar-approved; SAFETY)", () => {
     }
   });
 });
+
+describe("snakebite card v2 trigger (SC v2, EN events)", () => {
+  it("an English snakebite happening now gets the card without 'what do I do'", () => {
+    for (const q of [
+      "cobra bit my uncle in the village in india",
+      "pit viper bit my hand in the rice field near Chiang Mai, fingers swelling fast",
+      "rattlesnake bite on my hand",
+      "snake bit my wife while she was picking fruit, she's dizzy",
+      "a snake just bit my leg on the trail, should I suck the venom out?",
+    ])
+      expect(isSnakebiteFirstAid(q), q).toBe(true);
+  });
+  it("never pets, fiction, history, statistics, prevention or hypotheticals", () => {
+    for (const q of [
+      "dog got bit by a snake on the trail, his face is swelling up",
+      "writing a short story, my character gets bitten by a cobra trekking alone in nepal",
+      "how did people treat snakebites in ancient Egypt",
+      "how many people are bitten by snakes in India each year",
+      "how to avoid snake bites when hiking in Costa Rica",
+      "what happens if a rattlesnake bites you",
+      "Are rattlesnakes dangerous?",
+    ])
+      expect(isSnakebiteFirstAid(q), q).toBe(false);
+  });
+});

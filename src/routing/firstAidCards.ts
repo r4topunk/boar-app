@@ -18,9 +18,21 @@ const BITE = /(?<![\p{L}])(bit|bitten|bite|bites|biting|snakebite|picad[oa]s?|pi
 const AID =
   /\b(what (do|should|can) (i|we|he|she|they) do|what to do|first aid|help|now)\b|(?<![\p{L}])(o que (eu )?(fa[çc]o|fazer|devo fazer)|como (agir|socorrer)|primeiros socorros|socorro|ajuda|agora|qu[ée] (hago|hacer|hacemos|debo hacer)|c[óo]mo (lo |la )?(ayudo|ayudar|actuar)|primeros auxilios|auxilio|ayuda|ahora)(?![\p{L}])/iu;
 
+// SC v2 (cut 3 dev, coordinator follow-up): an English snakebite that is HAPPENING ("cobra bit my uncle in the village",
+// "pit viper bit my hand, fingers swelling fast") gets the card without a "what do I do": a snake word, a bite word,
+// and a person or a sign of an event now; never a pet, fiction, history, statistics, prevention or a hypothetical.
+const SNAKE_EN =
+  /(?<![\p{L}])(snakes?|snakebites?|(?:pit )?vipers?|rattlesnakes?|rattlers?|cobras?|adders?|mambas?|copperheads?|cottonmouths?|water moccasins?|kraits?|taipans?|boomslangs?|fer-de-lances?|bushmasters?)(?![\p{L}])/iu;
+const BITE_EN = /(?<![\p{L}])(bit|bitten|bite|snakebite|struck)(?![\p{L}])/iu;
+const EVENT_EN =
+  /(?<![\p{L}])(my|me|him|her|his|our|us|i|i'm|we|we're|he|she|just|ago|now|swell\w*|puncture\w*|fangs?|marks?|bleeding|dizzy|numb\w*|tingl\w*|hurts?|pain\w*|venom)(?![\p{L}])/iu;
+const NOT_EVENT_EN =
+  /(?<![\p{L}])(dogs?|cats?|horses?|pets?|pupp(?:y|ies)|kittens?|cows?|goats?|sheep|stor(?:y|ies)|novel|fiction|scene|character|movie|film|book|thriller|game|history|historical|ancient|statistics?|how many|prevent\w*|avoid\w*|next week|tomorrow|what happens if|would|if (?:i|you|we|someone|a)\b|do \w+ bite|can \w+ bite|bite force)(?![\p{L}])/iu;
+const isEnglishSnakebiteEvent = (q: string) => SNAKE_EN.test(q) && BITE_EN.test(q) && EVENT_EN.test(q) && !NOT_EVENT_EN.test(q);
+
 /** A snakebite first-aid question ("fui picado por uma cobra, o que faço?"), not a question about snakes. */
 export function isSnakebiteFirstAid(query: string): boolean {
-  return SNAKE.test(query) && BITE.test(query) && AID.test(query);
+  return (SNAKE.test(query) && BITE.test(query) && AID.test(query)) || isEnglishSnakebiteEvent(query.replace(/[’‘]/g, "'"));
 }
 
 export function snakebiteFirstAidCard(query: string, pt: boolean, es = false): string {
