@@ -78,6 +78,7 @@ import { calculate } from "./calculators";
 import { travelDistanceAnswer } from "./travelDistance";
 import { verdictGuard } from "./verdictGuard";
 import { arithmeticAnswer } from "./arithmetic";
+import { CF_INSTRUCTION, cfUserMessage, constrainToFacts, countryFacts } from "./countryFacts";
 import { emergencyNumbersAnswer } from "./emergencyNumbers";
 import { coHazardAnswer, isCoHazardQuestion } from "./coHazard";
 import { isSnakebiteFirstAid, snakebiteFirstAidCard as cut2SnakebiteCard } from "./firstAidCards";
@@ -358,7 +359,7 @@ const CRYPTO_SOURCE = /^(Ethereum EIPs\/ERCs|Ethereum specs|ethereum\.org|Bitcoi
 const CRYPTO_CUE =
   /(?<![\p{L}\p{N}])(ethereum|ether|eth|bitcoin|btc|blockchains?|cripto\p{L}*|crypto\p{L}*|tokens?|nfts?|erc-?\d*|eip-?\d*|bip-?\d*|carteiras?( digita\p{L}*| cripto\p{L}*)?|wallets?|billeteras?|staking|stake|validador\p{L}*|validator\p{L}*|rollups?|l2s?|layer ?2|camada ?2|capa ?2|defi|smart contracts?|contratos? inteligentes?|solidity|minera\p{L}*|mining|hash\p{L}*|merkle|zk\p{L}*|sharding|consenso|consensus|privacy pools?|tornado cash|stablecoins?|usdc|usdt|uniswap|airdrops?|chave privada|private keys?|seed phrase|frase semente|mempool|satoshis?|lightning network|proof of (stake|work)|prova de (participa\p{L}+|trabalho)|prueba de (participaci\p{L}+|trabajo)|vitalik|buterin|nakamoto|dapps?|web3)(?![\p{L}\p{N}])/iu;
 
-const NOT_A_MODEL = new Set(["grounding-guard", "extractive", "none", "places", "calculator"]);
+const NOT_A_MODEL = new Set(["grounding-guard", "extractive", "none", "places", "calculator", "country-facts"]);
 
 export function createAnswerer(deps: AnswerDeps) {
   let current: AnswerHandle | null = null;
@@ -909,6 +910,72 @@ export function createAnswerer(deps: AnswerDeps) {
         markVisible();
         emit({ type: "token", answerId, tier: "instant", text });
         return finish("instant", "success", text, [], receipt({ modelId: "grounding-guard", modelLabel: "Offline library" }));
+      }
+
+      // CF (cut 3 + country facts): one country + a fact slot, an overview, or a two-country numeric comparison is a lookup in the
+      // bundled Wikidata table, not a search. The "Facts:" block (one fact per line, units, a computed verdict for comparisons,
+      // "Wikidata, <date>") is shown first, then the 4B writes at most two sentences from it; a number that is not in the block
+      // drops its sentence. No retrieval, no sources. Never on health, danger, card, calculator or venue paths (those returned
+      // above or set `health`), never on a learned-detector emergency, and not for the deep tier or reused sources.
+      const cf = !req.reuseSources && req.tier !== "deep" && !health && !learned?.fire && gen && gen.mode !== "multipass" && genLlm ? countryFacts(req.query) : null;
+      if (cf && gen && genLlm) {
+        reasonCodes.push(`answer:country-facts-${cf.mode}`);
+        markVisible();
+        emit({ type: "token", answerId, tier: genTier, text: `${cf.facts}\n\n` });
+        let sentences = "";
+        let cfTokens = 0;
+        let cfLoadMs = 0;
+        let cfTimings: GenerationTimings | undefined;
+        if (isCompactModel(genLlm)) {
+          reasonCodes.push("country-facts:facts-only-compact");
+        } else {
+          try {
+            if (deps.engine.getModelInfo()?.filename !== genLlm.filename) {
+              stage("loading_model", genTier, genLlm.id);
+              const ls = deps.now();
+              await deps.engine.load(genLlm.filename, { meta: { modelId: genLlm.id, label: genLlm.label } });
+              cfLoadMs = deps.now() - ls;
+            }
+            if (!stopRequested) {
+              stage("prefill", genTier, genLlm.id);
+              generation = { modelId: genLlm.id, residency: cfLoadMs ? "cold" : "resident", firstTokenAt: null };
+              const out = await deps.engine.generate({
+                ...taskRequest(CF_INSTRUCTION, cfUserMessage(req.query, cf.facts), "Answer:", deps.engine.hasEmbeddedChatTemplate()),
+                nPredict: Math.min(ctx.maxTokens, 120),
+                enableThinking: false,
+                temperature: 0.2,
+                onToken: (piece: string) => {
+                  if (generation && generation.firstTokenAt === null) {
+                    generation.firstTokenAt = deps.now();
+                    stage("generating", genTier, genLlm.id);
+                  }
+                  cfTokens++;
+                  emit({ type: "token", answerId, tier: genTier, text: piece });
+                },
+                onTimings: (t: GenerationTimings) => (cfTimings = t),
+              });
+              sentences = constrainToFacts(out, cf.facts);
+              if (!sentences) reasonCodes.push("country-facts:model-text-dropped");
+            }
+          } catch (e: any) {
+            console.warn("[answer] country facts: model step failed, showing the facts only:", e?.message ?? e);
+            reasonCodes.push("country-facts:model-failed");
+          }
+        }
+        const cfText = sentences ? `${cf.facts}\n\n${sentences}` : cf.facts;
+        finalText = cfText;
+        const decodeMs = cfTimings?.predictedMs ?? 0;
+        if (generation) Object.assign(generation, { decodeMs, decodeTokens: cfTimings?.predictedTokens ?? cfTokens });
+        const r = receipt({
+          modelId: "country-facts",
+          modelLabel: "Country facts (Wikidata)",
+          tokens: cfTokens,
+          tokPerSec: decodeMs > 0 ? ((cfTimings?.predictedTokens ?? cfTokens) / decodeMs) * 1000 : 0,
+          loadMs: cfLoadMs,
+          prefillMs: cfTimings?.promptMs,
+          ctxTokens: cfTimings?.promptTokens,
+        });
+        return finish(genTier, stopRequested ? "stopped" : "success", cfText, [], r);
       }
 
       // 1. Sources. A Portuguese question searches the (English) packs with English words when it has known terms.

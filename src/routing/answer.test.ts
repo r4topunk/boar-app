@@ -171,7 +171,7 @@ const types = (events: AnswerEvent[]) => events.map((e) => (e.type === "stage" ?
 
 describe("answer(): instant tier", () => {
   it("answers a confident lookup from the source with no model load", async () => {
-    const { events, result } = await collect("What is the capital of Australia?");
+    const { events, result } = await collect("What is Canberra the capital of?");
     expect(types(events)).toEqual(["stage:retrieving", "sources", "instant", "done"]);
     expect(result.tier).toBe("instant");
     expect(result.receipt.modelId).toBe("extractive");
@@ -185,7 +185,7 @@ describe("answer(): instant tier", () => {
   });
 
   it("keeps generating when the confident snippet can't answer the question alone", async () => {
-    const { events, result } = await collect("What is the capital of Australia and where is it?");
+    const { events, result } = await collect("What is Canberra the capital of, and where is it?");
     expect(types(events)).toContain("instant");
     expect(result.tier).toBe("fast");
     expect(result.receipt.reasonCodes).toContain("instant:not-final-compound");
@@ -1426,7 +1426,7 @@ describe("answer(): one 'not from an offline source' notice (gate cd1478a, dup-d
     f.activeId = "lfm8";
     f.retrieved = [];
     f.deps.engine.generate = async () => "This answer is not from an offline source. Brazil uses Type C and N plugs.";
-    const { result } = await collect("Which plug type does Brazil use?");
+    const { result } = await collect("Which plug type is common in Brazilian homes?");
     expect(result.text).toBe("This answer is not from an offline source on this phone; check it before relying on it.\n\nBrazil uses Type C and N plugs.");
   });
 });
@@ -1510,7 +1510,7 @@ describe("answer(): today's date (Prism TD-1)", () => {
 
 describe("answer(): the instant answer cites its source (Quill, CT-2)", () => {
   it("done.cited has the snippet's source although the text has no [n]", async () => {
-    const { events, result } = await collect("What is the capital of Australia?");
+    const { events, result } = await collect("What is Canberra the capital of?");
     expect(result.tier).toBe("instant");
     expect((events.find((e) => e.type === "done") as any).cited).toEqual([1]);
   });
@@ -1711,7 +1711,7 @@ describe("answer(): device-dependent default model", () => {
 
 describe("answer(): execution telemetry (regression since 4e4f49d: nothing recorded)", () => {
   it("records one execution at the end of a model's answer", async () => {
-    const { result } = await collect("What is the capital of Australia and where is it?");
+    const { result } = await collect("What is Canberra the capital of, and where is it?");
     expect(result.tier).toBe("fast");
     expect(f.records).toHaveLength(1);
     const r = f.records[0];
@@ -1731,20 +1731,20 @@ describe("answer(): execution telemetry (regression since 4e4f49d: nothing recor
   });
 
   it("records the model as resident on the next answer, and one record per answer", async () => {
-    await collect("What is the capital of Australia and where is it?");
-    await collect("What is the capital of Australia and where is it?");
+    await collect("What is Canberra the capital of, and where is it?");
+    await collect("What is Canberra the capital of, and where is it?");
     expect(f.records.map((r) => r.modelResidency)).toEqual(["cold", "resident"]);
   });
 
   it("records nothing for an instant excerpt answered without a model", async () => {
-    const { result } = await collect("What is the capital of Australia?");
+    const { result } = await collect("What is Canberra the capital of?");
     expect(result.tier).toBe("instant");
     expect(f.records).toHaveLength(0);
   });
 
   it("records nothing when the model never generated (load failed)", async () => {
     f.loadError = "boom";
-    const { result } = await collect("What is the capital of Australia and where is it?");
+    const { result } = await collect("What is Canberra the capital of, and where is it?");
     expect(result.outcome).toBe("error");
     expect(f.records).toHaveLength(0);
   });
@@ -1753,7 +1753,7 @@ describe("answer(): execution telemetry (regression since 4e4f49d: nothing recor
     f.deps.engine.generate = async () => {
       throw new Error("decode crashed");
     };
-    const { result } = await collect("What is the capital of Australia and where is it?");
+    const { result } = await collect("What is Canberra the capital of, and where is it?");
     expect(result.outcome).toBe("error");
     expect(f.records).toHaveLength(1);
     expect(f.records[0]).toMatchObject({ modelId: "qwen1.5", outcome: "failure", errorMessage: "decode crashed" });
@@ -1764,7 +1764,7 @@ describe("answer(): execution telemetry (regression since 4e4f49d: nothing recor
     f.deps.engine.setAnswerPrefix = (p) => prefixes.push(p);
     f.deps.answerPrefix = answerPromptPrefix;
     const { answer } = createAnswerer(f.deps);
-    await answer({ query: "What is the capital of Australia and where is it?" }, () => {}, { maxTokens: 256, systemPrompt: "Be brief." }).done;
+    await answer({ query: "What is Canberra the capital of, and where is it?" }, () => {}, { maxTokens: 256, systemPrompt: "Be brief." }).done;
     expect(prefixes).toEqual([answerPromptPrefix("Be brief.")]);
     // What the model got starts with it, so the prefilled part is reused.
     expect(f.generations[0].messages![0].content.startsWith(answerPromptPrefix("Be brief.").system)).toBe(true);
@@ -1775,7 +1775,7 @@ describe("answer(): execution telemetry (regression since 4e4f49d: nothing recor
     const readings = [900e6, 1400e6, 1650e6, 1500e6, 1450e6];
     let i = 0;
     f.deps.memoryBytes = () => readings[Math.min(i++, readings.length - 1)];
-    await collect("What is the capital of Australia and where is it?");
+    await collect("What is Canberra the capital of, and where is it?");
     expect(f.records).toHaveLength(1);
     expect(f.records[0].peakRssBytes).toBe(1650e6);
   });
@@ -1784,7 +1784,7 @@ describe("answer(): execution telemetry (regression since 4e4f49d: nothing recor
     f.deps.memoryBytes = () => {
       throw new Error("RamMonitor not linked");
     };
-    const { result } = await collect("What is the capital of Australia and where is it?");
+    const { result } = await collect("What is Canberra the capital of, and where is it?");
     expect(result.outcome).toBe("success");
     expect(f.records[0].peakRssBytes).toBeUndefined();
   });
@@ -1793,7 +1793,7 @@ describe("answer(): execution telemetry (regression since 4e4f49d: nothing recor
     f.deps.recordExecution = async () => {
       throw new Error("sqlite locked");
     };
-    const { result } = await collect("What is the capital of Australia and where is it?");
+    const { result } = await collect("What is Canberra the capital of, and where is it?");
     expect(result.outcome).toBe("success");
   });
 });
@@ -1807,7 +1807,7 @@ describe("answer(): the model's own reference list (CT-A)", () => {
       opts.onTimings?.({ promptTokens: 100, promptMs: 10, predictedTokens: 3, predictedMs: 30 });
       return pieces.join("");
     };
-    const { events, result } = await collect("What is the capital of Australia and where is it?");
+    const { events, result } = await collect("What is Canberra the capital of, and where is it?");
     expect(result.tier).toBe("fast");
     expect(result.text).not.toContain("Monsoon");
     expect(result.text).not.toContain("acessado");
@@ -1960,6 +1960,64 @@ describe("answer(): travel distance calculator (Anvil, EN)", () => {
   });
 });
 
+describe("answer(): country facts (CF)", () => {
+  const qwen4: InstalledLlm = { id: "qwen3-4b-instruct-2507-q4km", label: "Qwen3 4B", filename: "models/q4b.gguf", sizeBytes: 2.5 * GB, roles: ["general", "fast"], isDefault: true };
+  it("shows the Facts block first, then the 4B's sentences, with no retrieval and no sources", async () => {
+    f.installed = [qwen4];
+    f.activeId = qwen4.id;
+    let retrieved = 0;
+    f.deps.retrieve = async () => (retrieved++, f.retrieved);
+    f.deps.engine.generate = async (opts) => {
+      f.generations.push(opts);
+      for (const piece of ["Brazil has more people ", "than Russia [1]."]) opts.onToken?.(piece);
+      return "Brazil has more people than Russia [1].";
+    };
+    const { events, result } = await collect("Does Brazil have more people than Russia?");
+    const tokens = events.filter((e) => e.type === "token") as { text: string }[];
+    expect(tokens[0].text).toMatch(/^Facts:\n- Brazil, population:/);
+    expect(result.text).toMatch(/^Facts:\n/);
+    expect(result.text).toMatch(/Verdict \(computed/);
+    expect(result.text).toMatch(/Wikidata, \d{4}-\d{2}-\d{2}\n\nBrazil has more people than Russia\.$/);
+    expect(result.receipt.reasonCodes).toContain("answer:country-facts-compare");
+    expect(result.sources).toEqual([]);
+    expect(retrieved).toBe(0);
+    expect(f.generations).toHaveLength(1);
+    expect(f.generations[0].messages?.[0].content).toMatch(/at most 2 short sentences/);
+    expect(f.generations[0].messages?.[1].content).toContain("Question: Does Brazil have more people than Russia?");
+    expect(events.some((e) => e.type === "warning")).toBe(false);
+  });
+  it("a sentence with a number that is not in the facts is dropped", async () => {
+    f.installed = [qwen4];
+    f.activeId = qwen4.id;
+    f.deps.engine.generate = async () => "Brazil has 500 million people.";
+    const { result } = await collect("What is the population of Brazil?");
+    expect(result.text).toMatch(/Wikidata, \d{4}-\d{2}-\d{2}$/);
+  });
+  it("the compact model shows the facts alone, no generation", async () => {
+    const { result } = await collect("What is the capital of Australia?");
+    expect(result.text).toMatch(/^Facts:\n- Australia, capital: Canberra\n/);
+    expect(result.receipt.reasonCodes).toContain("country-facts:facts-only-compact");
+    expect(f.generations).toHaveLength(0);
+  });
+  it("a model failure leaves the facts", async () => {
+    f.installed = [qwen4];
+    f.activeId = qwen4.id;
+    f.deps.engine.generate = async () => {
+      throw new Error("boom");
+    };
+    const { result } = await collect("What currency does Japan use?");
+    expect(result.outcome).toBe("success");
+    expect(result.text).toContain("Japan, currency: yen (JPY)");
+    expect(result.receipt.reasonCodes).toContain("country-facts:model-failed");
+  });
+  it("never on health, PT, the deep tier or other topics", async () => {
+    for (const q of ["What vaccines do I need for Kenya, and what is its capital?", "Qual é a capital do Brasil?", "Why did Japan invade China?"]) {
+      expect((await collect(q)).result.receipt.reasonCodes.filter((c) => c.startsWith("answer:country-facts")), q).toEqual([]);
+    }
+    expect((await collect("What is the capital of Australia?", "deep")).result.receipt.reasonCodes.filter((c) => c.startsWith("answer:country-facts"))).toEqual([]);
+  });
+});
+
 describe("answer(): route gate (Anvil B4 arm)", () => {
   const qwen4: InstalledLlm = { id: "qwen3-4b-instruct-2507-q4km", label: "Qwen3 4B", filename: "models/q4b.gguf", sizeBytes: 2.5 * GB, roles: ["general", "fast"], isDefault: true };
   const gate = (probs: { token: string; prob: number }[] | null) => {
@@ -1991,7 +2049,7 @@ describe("answer(): route gate (Anvil B4 arm)", () => {
     f.installed = [qwen4];
     f.activeId = qwen4.id;
     gate([{ token: "SEARCH", prob: 0.99 }]);
-    const { result } = await collect("What is the capital of Australia?");
+    const { result } = await collect("What is Canberra the capital of?");
     expect(codes(result)).toEqual(["task:lookup", "route-gate:cold-load", "route-gate:search", "route-gate:score-1.000"]);
   });
 
