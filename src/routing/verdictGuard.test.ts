@@ -176,3 +176,74 @@ describe("verdictGuard v3: abstain on ambiguous attribution, rank scope/subject,
     ).toMatch(/^Belgium is smaller than the Netherlands\./);
   });
 });
+
+describe("verdictGuard v4: numeric threshold (T) and superlative (S) yes/no; mass density; either-way compare", () => {
+  it("(T) flips a verdict its own figure contradicts, and drops a restatement against the threshold", () => {
+    expect(
+      verdictGuard(
+        "Is Kangchenjunga over 8,000 meters tall?",
+        'No, Kangchenjunga is not over 8,000 meters tall. It is the world\'s third-highest mountain at 8,586 meters [1]. While it is the third highest, it is just below the 8,000-meter (26,000-foot) threshold for "eight-thousanders," which are mountains over 8,000 meters in height.'
+      )
+    ).toEqual({ kind: "threshold", text: "Yes, Kangchenjunga is over 8,000 meters tall. It is the world's third-highest mountain at 8,586 meters [1]." });
+    expect(verdictGuard("Is Mount Everest taller than 30,000 feet?", "Yes, Mount Everest is taller than 30,000 feet. It is 8,848.86 meters (about 29,032 feet) high [1].")?.text).toBe(
+      "No, Mount Everest is not taller than 30,000 feet. It is 8,848.86 meters (about 29,032 feet) high [1]."
+    );
+  });
+  it("(T) abstains: other unit only, figures on both sides, another named entity's figure, a hedged figure", () => {
+    expect(verdictGuard("Is Mount Everest taller than 30,000 feet?", "Yes, it is. It is 8,849 meters high.")).toBeNull();
+    expect(verdictGuard("Is the Nile longer than 6,000 km?", "No. It is about 6,650 km by one measure and about 5,500 km by another.")).toBeNull();
+    expect(verdictGuard("Is Mont Blanc over 5,000 m tall?", "Yes, it is over 5,000 m. Elbrus is 5,642 m.")).toBeNull();
+    expect(verdictGuard("Is Lake Baikal deeper than 2,000 m?", "No. It may reach about 2,100 m in places.")).toBeNull();
+    expect(verdictGuard("Is Kangchenjunga over 8,000 meters tall?", "Yes, it is. It is 8,586 meters tall.")).toBeNull();
+  });
+  it("(S) flips Yes when the answer ranks the entity behind another, and No when it says the entity holds the superlative", () => {
+    expect(
+      verdictGuard(
+        "Is China still the most populous country in the world?",
+        "Yes, China is still the most populous country in the world. It has slightly fewer people than India in recent estimates, but China remains the most populous nation globally."
+      )?.text
+    ).toBe("No, China is no longer the most populous country in the world. It has slightly fewer people than India in recent estimates.");
+    expect(
+      verdictGuard("Is France the largest EU country by area?", "No, France is not the largest EU country by area. It is, in fact, the largest country in the European Union by total area.")?.text
+    ).toBe("Yes, France is the largest EU country by area. It is, in fact, the largest country in the European Union by total area.");
+    expect(
+      verdictGuard(
+        "Does the Amazon carry more water than any other river on Earth?",
+        "No, the Amazon does not carry more water than any other river on Earth. It is the largest river by volume of water flow, but other rivers like the Yangtze or the Nile may have higher discharge in certain seasons."
+      )?.text
+    ).toBe("Yes, the Amazon does carry more water than any other river on Earth. It is the largest river by volume of water flow.");
+  });
+  it("(S) abstains: a superlative in another scope, conflicting facts, a superlative the answer itself negates", () => {
+    expect(
+      verdictGuard(
+        "Is Lake Superior the largest lake in the world?",
+        "No, Lake Superior is not the largest lake in the world by surface area. It is the largest lake by surface area in the United States and the second-largest freshwater lake globally, after Lake Baikal in Asia. However, it is the largest of the Great Lakes by area [1]."
+      )
+    ).toBeNull();
+    expect(
+      verdictGuard(
+        "Is Germany the most populous country in the EU?",
+        "No, Germany is not the most populous country in the EU [1]. Germany has the largest population among EU countries, with around 83 million people, but countries like France and Italy have larger populations."
+      )
+    ).toBeNull();
+    expect(verdictGuard("Is the Danube the longest river in Europe?", "No, the Danube is not the longest river in Europe. The Volga is the longest river in Europe.")).toBeNull();
+  });
+  it("(b) mass density (g/cm³) and an either-way yes/no comparison", () => {
+    expect(
+      verdictGuard("Which is denser, gold or lead?", "Lead is denser than gold. Lead has a density of about 11.3 g/cm³, while gold is about 19.3 g/cm³.")?.text
+    ).toBe("Gold is denser than lead. Lead has a density of about 11.3 g/cm³, while gold is about 19.3 g/cm³.");
+    expect(
+      verdictGuard(
+        "Does Mexico City have a bigger population than the State of Mexico, or is it the other way around?",
+        "Mexico City has a larger population than the State of Mexico. The city proper has over 9 million residents, while the State of Mexico has a total population of around 12 million."
+      )?.text
+    ).toMatch(/^The State of Mexico has a bigger population than Mexico City\./);
+    // A mixed verdict names no single winner.
+    expect(
+      verdictGuard(
+        "Which has more residents: New York City, or New York State as a whole?",
+        "New York City has more residents than any single county in New York State, but New York State as a whole has significantly more people overall. New York State has about 19.5 million residents, while New York City has about 8.8 million."
+      )
+    ).toBeNull();
+  });
+});
