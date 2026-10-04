@@ -16,6 +16,7 @@
  * only calls this after those paths). The distance and the literal-figure comparisons need no model at all.
  */
 import { lookupCity, greatCircleKm } from "./travelDistance";
+import { comparableValues, plausibleFact } from "./factSanity";
 import { type Dim, type Figure, type Unit, FIGURE_RE, formatFigure, fromBase, parseFigure, parseNumber, parseUnit, parseYear, toBase } from "./verdictUnits";
 
 export type QId =
@@ -804,6 +805,8 @@ function computeCompare(plan: Extract<VerdictPlan, { kind: "compare" }>, got: (F
     else {
       const x = got[k++];
       if (!x) return null;
+      // CVS: a figure the model gave that its entity class rules out abstains (a figure the question gave is never checked)
+      if (!plausibleFact(e.name, plan.q === "year" ? "year" : x.unit?.dim ?? "count", x.base)) return null;
       f.push({ ...x, name: e.name });
     }
   }
@@ -812,6 +815,7 @@ function computeCompare(plan: Extract<VerdictPlan, { kind: "compare" }>, got: (F
     if (!fa.unit || !fb.unit || fa.unit.dim !== fb.unit.dim) return null;
     if (!QDEFS[plan.q].dims.includes(fa.unit.dim)) return null;
   }
+  if (plan.q !== "year" && fa.unit && !comparableValues(fa.name, fb.name, fa.unit.dim, fa.base, fb.base)) return null;
   const rawA = fa.base;
   const rawB = plan.factor !== undefined ? fb.base * plan.factor : fb.base;
   if (nearlyEqual(rawA, rawB)) return null;
@@ -842,6 +846,7 @@ function computeCompare(plan: Extract<VerdictPlan, { kind: "compare" }>, got: (F
 
 function computeThreshold(plan: Extract<VerdictPlan, { kind: "threshold" }>, got: Fact | null): Computed | null {
   if (!got || !got.unit) return null;
+  if (!plausibleFact(plan.item, got.unit.dim, got.base)) return null;
   const lim = plan.limit;
   const wantDims = plan.q === "count" ? (["count"] as Dim[]) : QDEFS[plan.q].dims;
   if (got.unit.dim !== lim.unit.dim || !wantDims.includes(got.unit.dim)) return null;
@@ -874,6 +879,7 @@ function computeThreshold(plan: Extract<VerdictPlan, { kind: "threshold" }>, got
 function computeYear(plan: Extract<VerdictPlan, { kind: "year" }>, got: Fact | null): Computed | null {
   if (!got) return null;
   const y = got.base;
+  if (!plausibleFact(plan.subject, "year", y)) return null;
   if (y === plan.year) return null;
   const yes = plan.op === "before" ? y < plan.year : y > plan.year;
   const verb = plan.op === "before" ? "before" : "after";
