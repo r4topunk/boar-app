@@ -2082,3 +2082,50 @@ describe("answer(): SBt reviewed snakebite text (cut-3 final candidate)", () => 
     expect(result.text).toMatch(/Sources: WHO, questions and answers on snakebite envenoming \(2019\); CDC NIOSH, Venomous Snakes at Work; NHS, Snake bites; healthdirect Australia, Snake bites\./);
   });
 });
+
+describe("answer(): computed verdict (CV, cut 3 dev)", () => {
+  const factsReply = (system: string) => (system.startsWith("Write one") ? "" : "8849 | m | 2020\n8611 | m | 2020");
+  it("a verdict question is answered from the model's figures: verdict, Facts, no sources, one reason code", async () => {
+    f.installed = [lfm];
+    f.activeId = "lfm8";
+    f.retrieved = [];
+    f.deps.engine.generate = async (opts) => factsReply(opts.messages?.[0]?.content ?? "");
+    const { events, result } = await collect("Which is taller, Everest or K2?");
+    expect(result.text).toMatch(/^Everest is taller than K2\.\n\nFacts:\n- Everest: height 8,849 m\n- K2: height 8,611 m/);
+    expect(result.receipt.reasonCodes).toEqual(expect.arrayContaining(["answer:computed-verdict", "cv:compare"]));
+    expect(result.sources).toEqual([]);
+    expect(events.find((e) => e.type === "done")).toMatchObject({ outcome: "success" });
+  });
+  it("uses a short, deterministic, no-thinking call", async () => {
+    f.installed = [lfm];
+    f.activeId = "lfm8";
+    f.retrieved = [];
+    const seen: GenerateOptions[] = [];
+    f.deps.engine.generate = async (opts) => {
+      seen.push(opts);
+      return factsReply(opts.messages?.[0]?.content ?? "");
+    };
+    await collect("Which is taller, Everest or K2?");
+    expect(seen[0]).toMatchObject({ temperature: 0, enableThinking: false });
+    expect(seen[0].nPredict).toBeLessThanOrEqual(64);
+  });
+  it("abstains to the normal path when the figures don't parse", async () => {
+    f.installed = [lfm];
+    f.activeId = "lfm8";
+    f.retrieved = [];
+    f.deps.engine.generate = async () => "Everest is taller, I think.";
+    const { result } = await collect("Which is taller, Everest or K2?");
+    expect(result.text).toMatch(/Everest is taller, I think\.$/);
+    expect(result.receipt.reasonCodes).not.toContain("answer:computed-verdict");
+  });
+  it("never on a health question or a PT question", async () => {
+    f.installed = [lfm];
+    f.activeId = "lfm8";
+    f.retrieved = [];
+    f.deps.engine.generate = async () => "8849 | m | 2020\n8611 | m | 2020";
+    for (const q of ["Is it safe to take more than 2 pills taller than a tree?", "Qual é maior, o Everest ou o K2?"]) {
+      const { result } = await collect(q);
+      expect(result.receipt.reasonCodes).not.toContain("answer:computed-verdict");
+    }
+  });
+});
