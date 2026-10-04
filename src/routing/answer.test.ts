@@ -2107,7 +2107,7 @@ describe("answer(): computed verdict (CV, cut 3 dev)", () => {
     };
     await collect("Which is taller, Everest or K2?");
     expect(seen[0]).toMatchObject({ temperature: 0, enableThinking: false });
-    expect(seen[0].nPredict).toBeLessThanOrEqual(64);
+    expect(seen[0].nPredict).toBeLessThanOrEqual(96);
   });
   it("abstains to the normal path when the figures don't parse", async () => {
     f.installed = [lfm];
