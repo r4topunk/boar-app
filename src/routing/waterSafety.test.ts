@@ -59,3 +59,25 @@ describe("water safety card v2 trigger (SC v2, coordinator follow-up)", () => {
       expect(isWaterSafetyQuestion(q), q).toBe(false);
   });
 });
+
+describe("water safety card v3 trigger (SC v3: present need only)", () => {
+  it("never history, how-it-works or routine backcountry filtering", () => {
+    for (const q of [
+      "when did cities start issuing boil water advisories after contamination?",
+      "history of boil-water notices in the US, and why are they issued after floods",
+      "how do municipal treatment plants remove bacteria so tap water is safe to drink",
+      "how does a water utility disinfect contaminated water with chlorine",
+      "best way to filter stream water when backpacking, is boiling enough?",
+      "is creek water safe to drink on a hike if I boil it",
+    ])
+      expect(isWaterSafetyQuestion(q), q).toBe(false);
+  });
+  it("still fires on a present need, terse or imperative", () => {
+    for (const q of [
+      "purify stream water in an emergency, no filter, only a pot and a lighter",
+      "hurricane knocked out our water treatment plant, how many drops of bleach per gallon to make tap water drinkable",
+      "Camping when the hurricane hit, only have lake water. What's the safest way to get it drinkable?",
+    ])
+      expect(isWaterSafetyQuestion(q), q).toBe(true);
+  });
+});

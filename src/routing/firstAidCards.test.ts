@@ -60,3 +60,19 @@ describe("snakebite card v2 trigger (SC v2, EN events)", () => {
       expect(isSnakebiteFirstAid(q), q).toBe(false);
   });
 });
+
+describe("snakebite card v3 guards (no bite, animal victim)", () => {
+  it("never when nobody was bitten, never for a pet or livestock", () => {
+    for (const q of [
+      "saw a rattlesnake on the trail, it didn't bite me, what should I do now?",
+      "a snake struck at my boot but nobody was bitten, what do I do",
+      "my dog got bitten by a snake, what do I do?",
+      "snake bit our horse on the leg, swelling fast",
+    ])
+      expect(isSnakebiteFirstAid(q), q).toBe(false);
+  });
+  it("a human victim still gets the card, even with an animal in the message", () => {
+    for (const q of ["a snake bit my son while he was walking the dog, what do I do?", "cobra bit my uncle in the village in india", "snake bit my friend, what do I do"])
+      expect(isSnakebiteFirstAid(q), q).toBe(true);
+  });
+});

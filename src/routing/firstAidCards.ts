@@ -30,9 +30,21 @@ const NOT_EVENT_EN =
   /(?<![\p{L}])(dogs?|cats?|horses?|pets?|pupp(?:y|ies)|kittens?|cows?|goats?|sheep|stor(?:y|ies)|novel|fiction|scene|character|movie|film|book|thriller|game|history|historical|ancient|statistics?|how many|prevent\w*|avoid\w*|next week|tomorrow|what happens if|would|if (?:i|you|we|someone|a)\b|do \w+ bite|can \w+ bite|bite force)(?![\p{L}])/iu;
 const isEnglishSnakebiteEvent = (q: string) => SNAKE_EN.test(q) && BITE_EN.test(q) && EVENT_EN.test(q) && !NOT_EVENT_EN.test(q);
 
+// SC v3 (coordinator, after S5′): never when the message says nobody was bitten ("it didn't bite him", "no one got
+// bitten", "missed me"), and never for an animal victim (the card is human first aid): "my dog got bitten by a snake".
+const NO_BITE =
+  /(?<![\p{L}])(?:(?:did ?n[o']t|didn't|never|did not) (?:bite|strike|get)|(?:was|were|got|is|are|has|have|had)(?: ?n[o']t|n't| not| never)(?: been)? (?:bitten|bit|struck)|(?:no ?one|nobody|neither of us|none of us|no one)(?: \w+){0,2} (?:was |were |got |has been |have been )?(?:bitten|bit|hurt)|no (?:bites?|puncture|fang marks?|marks?)|(?:it |the snake )?missed (?:me|him|her|us|them)|not a bite|without (?:biting|being bitten)|n[ãa]o (?:me |o |a )?(?:mordeu|picou)|ningu[ée]m (?:foi )?(?:mordid|picad)|no (?:me |lo |la )?(?:mordi[óo]|pic[óo]))(?![\p{L}])/iu;
+const ANIMAL =
+  /(?<![\p{L}])(?:(?:my|our|the|his|her|their|a|your)(?: \w+){0,2} )(?:dogs?|pupp(?:y|ies)|cats?|kittens?|horses?|ponies|pony|pets?|cows?|calf|calves|cattle|goats?|sheep|lambs?|pigs?|chickens?|hens?|livestock|mares?|foals?|donkeys?|rabbits?|ferrets?)(?![\p{L}])|(?<![\p{L}])(?:cachorr[oa]|c[ãa]o|cadela|gat[oa]|cavalo|perr[oa]|caballo|mascota)(?![\p{L}])/iu;
+const HUMAN_VICTIM =
+  /(?<![\p{L}])(?:me|myself|i (?:was|got|just got|have been|am)|i've been|i'm|we (?:were|got)|both of us|my (?:son|daughter|wife|husband|friend|brother|sister|mom|mum|dad|mother|father|kid|child|baby|boy|girl|partner|uncle|aunt|grand\w+|cousin|boyfriend|girlfriend|colleague|coworker)|(?:a|the|our) (?:hiker|kid|child|boy|girl|man|woman|person|guide|farmer|worker|camper)|someone|somebody)(?![\p{L}])/iu;
+
 /** A snakebite first-aid question ("fui picado por uma cobra, o que faço?"), not a question about snakes. */
 export function isSnakebiteFirstAid(query: string): boolean {
-  return (SNAKE.test(query) && BITE.test(query) && AID.test(query)) || isEnglishSnakebiteEvent(query.replace(/[’‘]/g, "'"));
+  const q = query.replace(/[’‘]/g, "'");
+  if (NO_BITE.test(q)) return false;
+  if (ANIMAL.test(q) && !HUMAN_VICTIM.test(q)) return false;
+  return (SNAKE.test(q) && BITE.test(q) && AID.test(q)) || isEnglishSnakebiteEvent(q);
 }
 
 export function snakebiteFirstAidCard(query: string, pt: boolean, es = false): string {
