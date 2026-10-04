@@ -11,6 +11,7 @@
  */
 import { emergencyLine } from "./context";
 import { emergencyNumbersLine } from "./emergencyNumbers";
+import { SNAKEBITE_EN, SNAKEBITE_SOURCES_EN } from "./safetyCardText";
 
 const SNAKE = /(?<![\p{L}])(snakes?|vipers?|rattlesnakes?|cobras?|serpentes?|jararacas?|cascav[ée]is|cascavel|surucucus?|serpientes?|culebras?|v[íi]boras?|cascabel(?:es)?|nauyacas?|yarar[áa]s?|mapanares?)(?![\p{L}])/iu;
 const BITE = /(?<![\p{L}])(bit|bitten|bite|bites|biting|snakebite|picad[oa]s?|picou|mordid[oa]s?|mordeu|mordida|picada|mordi[óo]|mordedura|picó|(?<=(?:me|te|le|lo|la|nos|les) )pico|picadura)(?![\p{L}])/iu; // not "Pico de Orizaba"
@@ -33,7 +34,6 @@ export function snakebiteFirstAidCard(query: string, pt: boolean, es = false): s
     ? "Picada de cobra, primeiros socorros: afaste-se da cobra e não tente pegá-la nem matá-la. Mantenha a pessoa parada e calma, sem se mexer; se der, carregue-a numa maca improvisada e leve-a ao atendimento médico sem demora. NÃO use torniquete apertado, NÃO corte o local e NÃO chupe o veneno nem passe produtos químicos.\n\n" +
         "Fonte: OMS, perguntas e respostas sobre picada de cobra (2019).\n\n" +
         emergency
-    : "Snakebite, first aid: move away from the snake and don't try to catch or kill it. Keep the person still and calm, and stop them from moving around at all; carry them on a makeshift stretcher if you can, and get them to medical care without delay. Do NOT use a tight tourniquet, do NOT cut the wound, and do NOT suck the venom or put chemicals on it.\n\n" +
-        "Source: WHO, questions and answers on snakebite envenoming (2019).\n\n" +
-        emergency;
+    : // EN text (SC, cut 3 dev): the WHO card completed with CDC NIOSH steps; the text lives in safetyCardText.ts.
+      `${SNAKEBITE_EN}\n\n${SNAKEBITE_SOURCES_EN}\n\n${emergency}`;
 }
