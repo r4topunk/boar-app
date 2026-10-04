@@ -23,7 +23,7 @@ export type CfSlot =
 
 export interface CountryFactsAnswer {
   kind: "country-facts";
-  mode: "slot" | "overview" | "compare" | "list";
+  mode: "slot" | "overview" | "compare" | "list" | "reverse";
   countries: string[];
   slots: CfSlot[];
   /** The "Facts:" block, shown first (one fact per line, a computed verdict line for comparisons, source line last). */
@@ -49,6 +49,7 @@ export interface CountryRow {
   continents?: string[];
   neighbours?: string[];
   headOfState?: string[];
+  government?: string[];
 }
 const DATA = table as unknown as { source: string; retrieved: string; countries: CountryRow[] };
 export const CF_RETRIEVED = DATA.retrieved;
@@ -78,7 +79,9 @@ const ALIASES: Record<string, string[]> = {
   "Republic of the Congo": ["congo-brazzaville", "congo brazzaville", "republic of congo", "congo republic", "congo (brazzaville)"],
   "South Korea": ["republic of korea", "s. korea"],
   "North Korea": ["dprk", "n. korea"],
-  "United Arab Emirates": ["uae", "the emirates"],
+  "United Arab Emirates": ["uae", "u.a.e.", "u.a.e", "the emirates"],
+  "Saudi Arabia": ["ksa", "kingdom of saudi arabia"],
+  "New Zealand": ["nz", "aotearoa"],
   "Saint Kitts and Nevis": ["st kitts and nevis", "st. kitts and nevis"],
   "Saint Lucia": ["st lucia", "st. lucia"],
   "Saint Vincent and the Grenadines": ["st vincent and the grenadines", "st. vincent and the grenadines"],
@@ -99,6 +102,23 @@ const ALIASES: Record<string, string[]> = {
 };
 /** "US" is the country only in capitals ("us" is a pronoun), so it is rewritten before anything is matched. */
 const normaliseUS = (q: string) => q.replace(/(?<![\p{L}\p{N}.])US(?![\p{L}\p{N}.])/gu, "United States");
+
+/** Typos and short forms of the slot words ("capitol", "currncy", "pop", "tz", "dial code"), rewritten to the words the patterns know. */
+const CANON: [RegExp, string][] = [
+  [/\bcapitols?\b/gi, "capital"],
+  [/\b(?:currncy|curency|currancy|curreny|curency|currenc|currnecy|currecy|cuurency)\b/gi, "currency"],
+  [/\b(?:pop|populaton|populatoin|popullation|poplation)\b(?!\s+(?:music|culture|star|song|songs|art|quiz|up|corn|tart|tarts))/gi, "population"],
+  [/\b(?:ppl|peeps)\b/gi, "people"],
+  [/\bnum(?:ber)?\.?\s+of\s+(?:ppl|people)\b/gi, "number of people"],
+  [/\btz\b/gi, "time zone"],
+  [/\btime\s*zone(s)\b/gi, "time zone$1"],
+  [/\b(?:dial|dialing|dialling|phone|international|country)\s+code\b/gi, "calling code"],
+  [/\b(?:langs?|languaje|langauges?|lanugages?)\b/gi, "languages"],
+  [/\b(?:neighbors|neighbours|neighbor|neighbour)\b/gi, "neighbours"],
+  [/\b(?:continet|contintent)\b/gi, "continent"],
+  [/\b(?:volts|mains\s+power|power\s+(?:plug|socket|outlet)s?)\b/gi, "voltage plug"],
+];
+const canon = (q: string) => CANON.reduce((t, [re, to]) => t.replace(re, to), q);
 
 const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[’‘`]/g, "'");
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -212,7 +232,7 @@ function mentions(q: string, original: string): Mention[] {
 
 /** History, "why", the future, other topics: a fact lookup is not the answer. */
 const OFF_TOPIC =
-  /\b(?:why|how\s+did|how\s+come|history|historical|historically|former|formerly|used\s+to|ancient|medieval|colonial|colonized|colonised|ottoman|soviet|empire|invade[sd]?|invasion|war|wars|battle|treaty|revolution|independence\s+day|will\s+be|by\s+20[2-9]\d|forecast|projected|projection|growth|growing|shrinking|decline|declining|trend|pyramid|gdp|economy|economic|richer|poorer|wealth|military|army|politic\w*|election|government\s+type|culture|cultural|cuisine|food|dish|dishes|religion|famous|hotel|hotels|hostel|restaurant|restaurants|cafe|cafes|bar|bars|pub|museum|museums|beach|beaches|near\s+me|nearby|best|cheapest|worst|safe|safer|safest|safety|danger|dangerous|unsafe|crime|scam|scams|terror\w*|advisory|warning|vaccin\w*|disease|diseases|malaria|covid|earthquake|flood|volcano|hurricane|tsunami|poison\w*|emergency|convert|conversion|exchange\s+rate|how\s+much\s+is|worth|calculate|cost\s+of\s+living|salary|salaries|tax|taxes)\b|\b(?:1[0-9]{3}|20[0-4][0-9])\b/;
+  /\b(?:why|how\s+did|how\s+come|history|historical|historically|former|formerly|used\s+to|ancient|medieval|colonial|colonized|colonised|ottoman|soviet|empire|invade[sd]?|invasion|war|wars|battle|treaty|revolution|independence\s+day|will\s+be|by\s+20[2-9]\d|forecast|projected|projection|growth|growing|shrinking|decline|declining|trend|pyramid|gdp|economy|economic|richer|poorer|wealth|military|army|politic\w*|election|culture|cultural|cuisine|food|dish|dishes|religion|famous|hotel|hotels|hostel|restaurant|restaurants|cafe|cafes|bar|bars|pub|museum|museums|beach|beaches|near\s+me|nearby|best|cheapest|worst|safe|safer|safest|safety|danger|dangerous|unsafe|crime|scam|scams|terror\w*|advisory|warning|vaccin\w*|disease|diseases|malaria|covid|earthquake|flood|volcano|hurricane|tsunami|poison\w*|emergency|convert|conversion|exchange\s+rate|how\s+much\s+is|worth|calculate|cost\s+of\s+living|salary|salaries|tax|taxes)\b|\b(?:1[0-9]{3}|20[0-4][0-9])\b/;
 
 /** The question is not in the slot's present tense or is about something the slot word also names. */
 const SLOT_FALSE_FRIENDS = /\b(?:capital\s+(?:gains?|market|markets|punishment|crime|offense|letters?|investment|expenditure|flight|control)|area\s+code|zip\s+code|shoe\s+size|file\s+size|font\s+size|currency\s+(?:pair|trading|market|crisis)|language\s+model|programming\s+language|learn(?:ing)?|translate|translation|how\s+do\s+(?:you|i)\s+say)\b/;
@@ -422,8 +442,13 @@ function slotLines(c: Country, slot: CfSlot, withRank: boolean): string[] {
       return c.continents?.length ? [`${n}, continent: ${c.continents.join(" and ")}`] : [];
     case "neighbours":
       return c.neighbours?.length ? [`${n}, neighbouring countries (Wikidata "shares border with"): ${list(c.neighbours.map((x) => DISPLAY[x] ?? x), 12)}`] : [];
-    case "government":
-      return c.headOfState?.length ? [`${n}, head of state office: ${c.headOfState.map((x) => x[0].toUpperCase() + x.slice(1)).join(", ")}`] : [];
+    case "government": {
+      const out: string[] = [];
+      const forms = (c.government ?? []).filter((x) => x !== "decentralization");
+      if (forms.length) out.push(`${n}, form of government (Wikidata): ${list(forms, 4)}`);
+      if (c.headOfState?.length) out.push(`${n}, head of state office: ${c.headOfState.map((x) => x[0].toUpperCase() + x.slice(1)).join(", ")}`);
+      return out;
+    }
     case "code":
       return [...(c.iso2 ? [`${n}, ISO 3166-1 alpha-2 code: ${c.iso2}`] : []), ...slotLines(c, "calling", false)];
   }
