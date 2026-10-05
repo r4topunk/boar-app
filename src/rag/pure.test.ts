@@ -65,11 +65,11 @@ describe("assemblePrompt", () => {
 
   it("still appends the citation instruction with a custom system prompt, when there's context to cite", () => {
     const prompt = assemblePrompt("What is X?", chunks, "You are a pirate.");
-    expect(prompt).toContain("cite a source you used by its number");
+    expect(prompt).toContain("Cite sources by number");
   });
 
   // Regression: an empty-but-present "Context:\n\n" section (with the
-  // "cite a source you used by its number" instruction still attached) nudged a small model
+  // "Cite sources by number" instruction still attached) nudged a small model
   // toward inventing content to fill it instead of answering conversationally
   // — this is what let unrelated retrieved corpus chunks ("Pikachu",
   // "Deadmau5", "Weezer") leak into a "hey, what's up?" response even after
@@ -78,7 +78,7 @@ describe("assemblePrompt", () => {
   it("omits the entire context/citation section when there are no chunks", () => {
     const prompt = assemblePrompt("hey, what's up?", []);
     expect(prompt).not.toContain("Context:");
-    expect(prompt).not.toContain("cite a source you used by its number");
+    expect(prompt).not.toContain("Cite sources by number");
   });
 
   it("falls back to the default instruction for an empty/whitespace system prompt", () => {
@@ -124,20 +124,20 @@ describe("assemblePrompt", () => {
   // retrieval state.
   it("always includes the no-real-world-actions grounding instruction", () => {
     const prompt = assemblePrompt("wake up", []);
-    expect(prompt).toContain("no ability to control real-world devices or take physical actions");
-    expect(prompt).toContain("Never claim to have done something");
+    expect(prompt).toContain("can't control devices or act physically");
+    expect(prompt).toContain("never claim you did");
   });
 
   it("includes the grounding instruction regardless of persona", () => {
     const prompt = assemblePrompt("wake up", [], "You are a pirate.");
-    expect(prompt).toContain("no ability to control real-world devices or take physical actions");
+    expect(prompt).toContain("can't control devices or act physically");
   });
 
   it("includes the grounding instruction even with retrieved context and history", () => {
     const prompt = assemblePrompt("wake up", chunks, undefined, {
       turns: [{ role: "user", text: "hi" }],
     });
-    expect(prompt).toContain("no ability to control real-world devices or take physical actions");
+    expect(prompt).toContain("can't control devices or act physically");
   });
 
   // End-to-end regression mirroring ChatScreen.send()'s exact decision
@@ -167,7 +167,7 @@ describe("assemblePrompt", () => {
     });
 
     expect(prompt).not.toContain("Context:");
-    expect(prompt).not.toContain("cite a source you used by its number");
+    expect(prompt).not.toContain("Cite sources by number");
     expect(prompt).not.toContain("Doc One");
     expect(prompt).not.toContain("Body one.");
     // Conversation history is unaffected by the retrieval gate.
@@ -183,7 +183,7 @@ describe("assemblePrompt style reminder", () => {
     ];
     const prompt = assemblePrompt("Why?", chunks, "You are Boar.", undefined, "Be brief.");
     expect(prompt).toContain("Body one.");
-    expect(prompt.endsWith("Question: Why?\n\n(Response style: Be brief.)\n\nAnswer:")).toBe(true);
+    expect(prompt.endsWith("Question: Why?\n\n(Style: Be brief.)\n\nAnswer:")).toBe(true);
   });
 });
 
@@ -196,16 +196,16 @@ describe("assembleChatMessages", () => {
     const messages = assembleChatMessages("hey!", [], "You are a pirate.");
     expect(messages[0]).toMatchObject({ role: "system" });
     expect(messages[0].content).toContain("You are a pirate.");
-    expect(messages[0].content).toContain("no ability to control real-world devices");
+    expect(messages[0].content).toContain("can't control devices");
     expect(messages[messages.length - 1]).toEqual({ role: "user", content: "hey!" });
   });
 
   it("appends the tone's style reminder to the current question only", () => {
     const history = { turns: [{ role: "user" as const, text: "earlier" }, { role: "assistant" as const, text: "reply" }] };
     const messages = assembleChatMessages("q", chunks, "You are Boar.", history, "Be thorough.");
-    expect(messages[messages.length - 1].content).toBe("q\n\n(Response style: Be thorough.)");
+    expect(messages[messages.length - 1].content).toBe("q\n\n(Style: Be thorough.)");
     expect(messages[1].content).toBe("earlier");
-    expect(messages[0].content).not.toContain("Response style:");
+    expect(messages[0].content).not.toContain("Style:");
   });
 
   it("leaves the question alone without a reminder", () => {
@@ -220,14 +220,14 @@ describe("assembleChatMessages", () => {
 
   it("includes retrieved context and the citation instruction in the system message when there are chunks", () => {
     const messages = assembleChatMessages("What is X?", chunks);
-    expect(messages[0].content).toContain("cite a source you used by its number");
+    expect(messages[0].content).toContain("Cite sources by number");
     expect(messages[0].content).toContain("Doc One");
     expect(messages[0].content).toContain("Body one.");
   });
 
   it("omits the context/citation framing entirely when there are no chunks", () => {
     const messages = assembleChatMessages("hey!", []);
-    expect(messages[0].content).not.toContain("cite a source you used by its number");
+    expect(messages[0].content).not.toContain("Cite sources by number");
     expect(messages[0].content).not.toContain("Context:");
   });
 

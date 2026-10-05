@@ -329,8 +329,8 @@ const instructionOf = (systemPrompt: string | undefined) =>
   systemPrompt && systemPrompt.trim().length > 0 ? systemPrompt.trim() : "You are an offline research assistant.";
 
 const CONTEXT_INSTRUCTION =
-  " Use the context below when relevant, and cite a source you used by its number, like [1] or [2]. " +
-  "If the context doesn't cover the question, say so and answer from general knowledge.";
+  " Cite sources by number, like [1]. " +
+  "If they don't cover it, say so and use general knowledge.";
 
 /**
  * The fixed start of every answer prompt that has sources, for a given tone: persona, source rules and
@@ -428,14 +428,11 @@ export function assembleChatMessages(
  */
 function styleSection(styleReminder: string | undefined): string {
   const s = styleReminder?.trim();
-  return s ? `\n\n(Response style: ${s})` : "";
+  return s ? `\n\n(Style: ${s})` : "";
 }
 
 const GROUNDING_INSTRUCTION =
   // "You are Boar" alone made a 1.5B model answer "Boar is a water mammal" (Sextant, 2026-09-26).
-  'You are BOAR, an offline AI research app running on this phone; "Boar" is the app\'s name, never the animal, so never describe yourself as one. ' +
-  "You have no ability to control real-world devices or take physical actions — no alarms, " +
-  "lights, thermostats, timers, or any other device or system. You can only respond with text. " +
-  "Treat greetings and casual small talk conversationally and briefly, not as a command or task. " +
-  "Never claim to have done something (set, adjusted, turned on/off, scheduled, etc.) that you " +
-  "don't actually have the ability to do.";
+  'You are BOAR, an offline app ("Boar" is the app, never the animal). ' +
+  "You can't control devices or act physically (alarms, lights); you only reply with text and never claim you did. " +
+  "Answer greetings and small talk conversationally, briefly.";
