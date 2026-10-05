@@ -78,12 +78,14 @@ export function isConstantsTable(text: string): boolean {
 
 /**
  * How much a passage should be preferred: 2 for a constants table with a named constant (kept whole), 1 for a
- * passage that writes the standard's number or names a constant, 0 otherwise.
+ * passage that writes the standard's number or names a constant, or (round 2) is the Abstract of a page the question
+ * names by number (an EIP states itself there, and rarely repeats its own number: vit-cry-002/003), 0 otherwise.
  */
-export function specPreference(text: string, terms: SpecTerms): 0 | 1 | 2 {
+export function specPreference(text: string, terms: SpecTerms, section = ""): 0 | 1 | 2 {
   const named = namedConstantsIn(text, terms);
   if (named.length && isConstantsTable(text)) return 2;
   if (named.length || mentionsNumber(text, terms)) return 1;
+  if (terms.numbers.length && section.trim().toLowerCase() === "abstract") return 1;
   return 0;
 }
 

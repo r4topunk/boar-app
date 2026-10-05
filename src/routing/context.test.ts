@@ -849,3 +849,40 @@ describe("isHealthQuestion: health for the content, translation for the form (Se
     expect(isHealthQuestion("Como se diz obrigado em tailandês, e muda se eu for homem ou mulher?")).toBe(false);
   });
 });
+
+describe("compressContext: CRYPTOSEL constants table", () => {
+  const TABLE_BODY = "Specification > Constants > Consensus layer: | Name | Value |\n| - | - |\n| `COMPOUNDING_WITHDRAWAL_PREFIX` | `Bytes1('0x02')` |\n| `MIN_ACTIVATION_BALANCE` | `Gwei(2**5 * 10**9)`  (32 ETH) |\n| `MAX_EFFECTIVE_BALANCE_ELECTRA` | `Gwei(2**11 * 10**9)` (2048 ETH) |";
+  const eip = (id: string, body: string, source = "Ethereum EIPs/ERCs — https://eips.ethereum.org/EIPS/eip-7251 (CC0 1.0)"): RetrievedChunk => ({
+    ...chunk(id, "Ethereum EIPs/ERCs: EIP-7251: Increase the MAX_EFFECTIVE_BALANCE", body),
+    source,
+  });
+  const MOTIVATION = eip(
+    "m",
+    "Motivation: With the security model of the protocol no longer dependent on a low value for MAX_EFFECTIVE_BALANCE, we propose raising this value while keeping the minimum validator threshold of 32 ETH. This increase aims to reduce the validator set size. Small validators now benefit from compounding rewards."
+  );
+  const Q = "I want to stake 10,000 ETH. How many validators did I need before EIP-7251, and what is the minimum after it?";
+
+  it("keeps the matching constants table whole, newlines and all, inside the budget", () => {
+    const r = compressContext(Q, [MOTIVATION, eip("t", TABLE_BODY)], { tokenBudget: 400 });
+    const t = r.chunks.find((c) => c.chunkId === "t")!;
+    expect(t.body).toBe(TABLE_BODY);
+    expect(r.tokensAfter).toBeLessThanOrEqual(400);
+  });
+
+  it("leaves a table that doesn't fit the budget to the normal selection", () => {
+    const r = compressContext(Q, [MOTIVATION, eip("t", TABLE_BODY)], { tokenBudget: 40 });
+    expect(r.tokensAfter).toBeLessThanOrEqual(40);
+    expect(r.chunks.find((c) => c.chunkId === "t")?.body ?? "").not.toBe(TABLE_BODY);
+  });
+
+  it("does not keep it whole when the question names neither the standard nor a constant", () => {
+    const r = compressContext("How does staking work on Ethereum?", [MOTIVATION, eip("t", TABLE_BODY)], { tokenBudget: 400 });
+    expect(r.chunks.find((c) => c.chunkId === "t")?.body ?? "").not.toBe(TABLE_BODY);
+  });
+
+  it("is for crypto spec sources only: the same table from another source goes through the sentence selection", () => {
+    const other = { ...chunk("w", "EIP-7251: Increase the MAX_EFFECTIVE_BALANCE", TABLE_BODY), source: "Wikipedia — https://en.wikipedia.org/wiki/X (CC BY-SA 4.0)" };
+    const r = compressContext(Q, [MOTIVATION, other], { tokenBudget: 400 });
+    expect(r.chunks.find((c) => c.chunkId === "w")?.body ?? "").not.toBe(TABLE_BODY);
+  });
+});

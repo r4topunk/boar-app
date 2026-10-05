@@ -616,7 +616,7 @@ export class WikiPack {
         // The section is read once per chunk here: the one-per-section filter below compared it for every pair.
         const sec = sectionAt(a.text, r.start);
         const s = this.passageScore(a.text, r.start, r.end, stems);
-        if (!action) return { r, s, sec, pref: spec ? specPreference(a.text.slice(r.start, r.end), spec) : 0 };
+        if (!action) return { r, s, sec, pref: spec ? specPreference(a.text.slice(r.start, r.end), spec, sec) : 0 };
         // A what-to-do question wants the article's Treatment/First aid/During section, not its Prevention or History.
         const kind = sectionKind(sec);
         if (kind === "background") return { r, s: s * 0.3, sec, pref: 0 };
@@ -636,7 +636,7 @@ export class WikiPack {
         )(new Set<string>())
       );
     const ordered = action ? stepsFirst(scored, (x) => x.sec) : scored;
-    const picked = ordered.slice(0, nSections).filter((x) => x.s > 0.15 || x.pref === 2);
+    const picked = ordered.slice(0, nSections).filter((x) => x.s > 0.15 || x.pref >= 1);
     const leadHit = () => this.hit(articleId, lead.id, lead.start, lead.end, 1, "title", true);
     if (explain) {
       // A why/what-causes question (RF-1): the section with more of the question's words that aren't the title
@@ -654,6 +654,32 @@ export class WikiPack {
       }
     }
     return Promise.all([leadHit(), ...picked.map((x) => this.hit(articleId, x.r.id, x.r.start, x.r.end, x.s, "title"))]);
+  }
+
+  /**
+   * CRYPTOSEL: for a spec page a keyword hit came from, the passages the question's number or named constants point
+   * to (up to two, a matching constants table first, one per section). Empty when the page isn't a spec page, the
+   * question names neither, or no passage matches: the keyword hit then stands as it is.
+   */
+  async specPassages(articleId: number, stems: Stem[], query: string): Promise<PackHit[]> {
+    const a = await this.article(articleId);
+    const spec = SPEC_SOURCES.has(a.source) ? specTerms(query, a.title) : null;
+    if (!spec) return [];
+    const rows = await this.db.getAllAsync<{ id: number; start: number; end: number }>(
+      "SELECT id, start, end FROM chunks WHERE article_id = ? ORDER BY id",
+      [articleId]
+    );
+    const seen = new Set<string>();
+    const picked = rows
+      .map((r) => {
+        const sec = sectionAt(a.text, r.start);
+        return { r, sec, pref: specPreference(a.text.slice(r.start, r.end), spec, sec), s: this.passageScore(a.text, r.start, r.end, stems) };
+      })
+      .filter((x) => x.pref >= 1)
+      .sort((x, y) => y.pref - x.pref || y.s - x.s || x.r.start - y.r.start)
+      .filter((x) => !seen.has(x.sec) && (seen.add(x.sec), true))
+      .slice(0, 2);
+    return Promise.all(picked.map((x) => this.hit(articleId, x.r.id, x.r.start, x.r.end, x.s, "bm25")));
   }
 
   /** Whole-index BM25 (column weights and popularity prior from `tuning`); at most `perArticle` per article. */
@@ -865,6 +891,15 @@ export class WikiPack {
         const perArticle = hits.filter((x) => x.articleId === c.articleId).length;
         if (action && perArticle >= 3) continue;
         if (relevant && !hits.some((x) => nearDuplicate(x.text, h.text))) {
+          // CRYPTOSEL: a spec page the question names by number or constant: the passages those point to first.
+          if (!action) {
+            for (const p of await this.specPassages(c.articleId, stems, query)) {
+              if (seen.has(p.chunkId) || hits.some((x) => nearDuplicate(x.text, p.text))) continue;
+              // The keyword hit's score, so the fusion ranks it with the page's other passages.
+              hits.push({ ...p, score: h.score });
+              seen.add(p.chunkId);
+            }
+          }
           // What-to-do question, passage from another section: the same article's action section instead, if it has one.
           // Up to three of them: a section's first chunk is often context ("Earthquakes are unpredictable…") and the
           // steps ("Drop, Cover and Hold") sit in the next one or in a subsection.
