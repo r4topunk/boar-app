@@ -17,6 +17,7 @@
 
 import { cosineSimilarityInt8 } from "./pure";
 import { EXPLAIN_INTENT } from "./explain";
+import { isDestinationText, slotPreference, travelSlots } from "./travelSelect";
 
 export interface PackSql {
   getAllAsync<T>(sql: string, params: any[]): Promise<T[]>;
@@ -597,8 +598,11 @@ export class WikiPack {
   }
 
   /** The article's lead chunk plus its `nSections` chunks that best cover the question. */
-  async articlePassages(articleId: number, stems: Stem[], nSections = 2, action = false, explain = false): Promise<PackHit[]> {
+  async articlePassages(articleId: number, stems: Stem[], nSections = 2, action = false, explain = false, query?: string): Promise<PackHit[]> {
     const a = await this.article(articleId);
+    // TRAVELSEL (src/rag/travelSelect.ts): a Wikivoyage destination the question names, asked a practical slot:
+    // that slot's section first, the same number of passages.
+    const slots = query && !action && a.source === "enwikivoyage" && isDestinationText(a.text) ? travelSlots(query, action) : null;
     const rows = await this.db.getAllAsync<{ id: number; start: number; end: number }>(
       "SELECT id, start, end FROM chunks WHERE article_id = ? ORDER BY id",
       [articleId]
@@ -612,17 +616,17 @@ export class WikiPack {
         // The section is read once per chunk here: the one-per-section filter below compared it for every pair.
         const sec = sectionAt(a.text, r.start);
         const s = this.passageScore(a.text, r.start, r.end, stems);
-        if (!action) return { r, s, sec };
+        if (!action) return { r, s, sec, pref: slots ? slotPreference(sec, slots) : 0 };
         // A what-to-do question wants the article's Treatment/First aid/During section, not its Prevention or History.
         const kind = sectionKind(sec);
-        if (kind === "background") return { r, s: s * 0.3, sec };
+        if (kind === "background") return { r, s: s * 0.3, sec, pref: 0 };
         // Among what-to-do sections, the one that gives steps ("Stay indoors. Get down… Hold on…") over context; a
         // neutral heading whose text is mostly steps counts as a what-to-do section.
         const share = instructionShare(a.text.slice(r.start, r.end));
-        if (kind === "other") return { r, s: share >= STEPS_SHARE ? s + 0.5 + 0.4 * share : s, sec };
-        return { r, s: s + (kind === "action" ? 0.5 : 0.25) + 0.4 * share, sec };
+        if (kind === "other") return { r, s: share >= STEPS_SHARE ? s + 0.5 + 0.4 * share : s, sec, pref: 0 };
+        return { r, s: s + (kind === "action" ? 0.5 : 0.25) + 0.4 * share, sec, pref: 0 };
       })
-      .sort((x, y) => y.s - x.s || y.r.start - x.r.start)
+      .sort((x, y) => y.pref - x.pref || y.s - x.s || y.r.start - x.r.start)
       // One passage per section (the best-scored, first after the sort): two chunks of "Intravenous fluids" would
       // crowd out another section.
       .filter(
@@ -632,7 +636,7 @@ export class WikiPack {
         )(new Set<string>())
       );
     const ordered = action ? stepsFirst(scored, (x) => x.sec) : scored;
-    const picked = ordered.slice(0, nSections).filter((x) => x.s > 0.15);
+    const picked = ordered.slice(0, nSections).filter((x) => x.s > 0.15 || x.pref >= 1);
     const leadHit = () => this.hit(articleId, lead.id, lead.start, lead.end, 1, "title", true);
     if (explain) {
       // A why/what-causes question (RF-1): the section with more of the question's words that aren't the title
@@ -831,7 +835,7 @@ export class WikiPack {
     }
     const action = opts.action ?? ACTION_INTENT.test(query);
     let lay = 0;
-    let hits = await this.titleHits(ids, stems, 5, action, opts.explain ?? EXPLAIN_INTENT.test(query));
+    let hits = await this.titleHits(ids, stems, 5, action, opts.explain ?? EXPLAIN_INTENT.test(query), query);
     const limit = Math.max(k, ids.length * 2);
     const topic = titles.length ? await this.stems(titles.join(" ")) : stems;
     const seen = new Set(hits.map((h) => h.chunkId));
@@ -926,9 +930,9 @@ export class WikiPack {
     return { hits: hits.slice(0, limit + lay), stems };
   }
 
-  private async titleHits(ids: number[], stems: Stem[], ranks = 5, action = false, explain = false): Promise<PackHit[]> {
+  private async titleHits(ids: number[], stems: Stem[], ranks = 5, action = false, explain = false, query?: string): Promise<PackHit[]> {
     const perTitle: PackHit[][] = [];
-    for (const id of ids) perTitle.push(await this.articlePassages(id, stems, 2, action, !action && explain));
+    for (const id of ids) perTitle.push(await this.articlePassages(id, stems, 2, action, !action && explain, query));
     const hits: PackHit[] = [];
     const seen = new Set<number>();
     const add = (h: PackHit) => {
