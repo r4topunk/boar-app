@@ -22,7 +22,7 @@ const SLOT_PATTERNS: Array<[TravelSlot, RegExp]> = [
   ["around", /\b(get(ting)? around|public (transport|transit)|getting about|local transport|how do (i|we) (get|travel|move) around)\b/i],
   ["safety", /\b(stay(ing)? safe|is it safe|is [\p{L}\s]{2,30} safe (for|to visit|to travel|to walk)|dangers? (of|in)|dangerous (in|to)|scams?|crime (in|rate)|unsafe)\b/iu],
   ["health", /\b(tap water|vaccin\w+|malaria|drink the water)\b/i],
-  ["electricity", /\b(plugs?|plug types?|voltage|outlets?|power (adapter|socket)s?|adapters?|electricity|sockets?)\b/i],
+  ["electricity", /\b(plugs?|plug types?|voltage|power (adapters?|sockets?|outlets?)|electrical (outlets?|sockets?)|mains (electricity|power|voltage))\b/i],
   ["money", /\b(currency|atms?|tipping|exchange (rate|money)|credit cards?|how much (does it|do i|would i|should i) (cost|pay|spend|budget)|daily budget)\b/i],
   ["visa", /\b(visas?|entry requirements?)\b/i],
 ];
@@ -32,6 +32,11 @@ export function travelSlots(query: string, action = false): TravelSlot[] | null 
   if (action || isHealthQuestion(query)) return null;
   const found = SLOT_PATTERNS.filter(([, re]) => re.test(query)).map(([slot]) => slot);
   return found.length ? found : null;
+}
+
+/** A "how do I get from A to B" question: its place after "to" is the destination it is about. */
+export function asksGetIn(query: string): boolean {
+  return travelSlots(query)?.includes("getin") ?? false;
 }
 
 /** Headings of the sections each slot lives in (lower case); `exact` ones weigh 2, parents 1. */

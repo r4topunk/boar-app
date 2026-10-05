@@ -17,7 +17,7 @@
 
 import { cosineSimilarityInt8 } from "./pure";
 import { EXPLAIN_INTENT } from "./explain";
-import { isDestinationText, slotPreference, travelSlots } from "./travelSelect";
+import { asksGetIn, isDestinationText, slotPreference, travelSlots } from "./travelSelect";
 
 export interface PackSql {
   getAllAsync<T>(sql: string, params: any[]): Promise<T[]>;
@@ -716,7 +716,8 @@ export class WikiPack {
     const used: string[] = [];
     // A destination only counts in a travel question (#34: "When did Darwin publish…" -> Darwin, Australia), and
     // the opening question word is never a name ("Como tratar uma queimadura?" -> Como, Italy).
-    const travel = isTravelQuestion(query);
+    // TRAVELSEL round 2: "get from X to Y" names its destination Y (the guide a get-in question is about), like a trip question.
+    const travel = isTravelQuestion(query) || asksGetIn(query);
     const opening = (query.match(/[\p{L}\p{N}]+/u)?.[0] ?? "").toLowerCase();
     // Capitalized multi-word names that resolved to nothing ("Charles Darwin" in a Wikivoyage-only pack):
     // their inner words are part of a person's or thing's name, never a destination.
