@@ -39,7 +39,7 @@ export const PERSONALITIES: Personality[] = [
     // same in practice. This is now prose-first and explicitly steers away
     // from mimicking that specific shape, reserving it for "summary".
     systemPrompt: "No preamble.",
-    styleReminder: "2-3 sentences. No lists unless asked.",
+    styleReminder: "Short and direct: 2-3 sentences or a brief paragraph. Bullets only for genuine lists of distinct items.",
   },
   {
     // Deliberately not called "Deep Research" or using 🔬 — that name/icon
