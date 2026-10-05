@@ -14,6 +14,7 @@
  * instead; this module is the fallback over plain RetrievedChunks.
  */
 import type { RetrievedChunk } from "../rag/retrieve.types";
+import { keepWhole, specTerms } from "../rag/specSelect";
 
 export interface ScoredSentence {
   chunkIndex: number;
@@ -1323,6 +1324,9 @@ export function noHealthSourceAnswer(pt: boolean, es = false): string {
     : "I don't have a reliable offline source on this, so I won't give health advice from memory. In an emergency, call your local emergency number (911 in the US, 112 in Europe).";
 }
 
+/** A crypto-pack spec page's source label (EIPs/ERCs, consensus/execution specs, BIPs). */
+const CRYPTO_SPEC_LABEL = /^(Ethereum EIPs\/ERCs|Ethereum specs|Bitcoin BIPs)\b/;
+
 /** A chunk whose best sentence scores under this share of the best chunk's is dropped. */
 export const RELATIVE_RELEVANCE_FLOOR = 0.5;
 
@@ -1398,6 +1402,17 @@ export function compressContext(query: string, chunks: RetrievedChunk[], opts: C
   const picked = new Map<number, Set<number>>();
   let used = 0;
   const cost = (s: ScoredSentence) => count(s.text) + 1;
+  // CRYPTOSEL: a constants table of a spec page the question names, with a constant it names, goes in whole (no
+  // sentence cut) and first, inside the same budget; one that doesn't fit is left to the normal selection.
+  const whole = new Set<number>();
+  chunks.forEach((c, ci) => {
+    if (!CRYPTO_SPEC_LABEL.test(c.source ?? c.title) || !keepWhole(c.body, specTerms(query, c.title))) return;
+    const wholeCost = count(c.title) + 1 + count(c.body) + 1;
+    if (used + wholeCost > budget) return;
+    used += wholeCost;
+    whole.add(ci);
+    picked.set(ci, new Set(scored.filter((x) => x.chunkIndex === ci).map((x) => x.position)));
+  });
   const tryAdd = (s: ScoredSentence): boolean => {
     const set = picked.get(s.chunkIndex) ?? new Set<number>();
     if (set.has(s.position)) return true;
@@ -1410,6 +1425,7 @@ export function compressContext(query: string, chunks: RetrievedChunk[], opts: C
   };
 
   for (const s of ranked) {
+    if (whole.has(s.chunkIndex)) continue;
     const set = picked.get(s.chunkIndex);
     if (set && set.size >= perChunk) continue;
     // Opening a new chunk: its title line and first sentence come first.
@@ -1432,7 +1448,7 @@ export function compressContext(query: string, chunks: RetrievedChunk[], opts: C
   // Only the MOST relevant chosen passage (Boar: prefill is the phone's bottleneck; filling every
   // chosen passage cost +14% context on the suggestions): a distractor never enters this way.
   // At most FILL_MAX_TOKENS: on s32 the fill took long passages' long sentences (+20% context, Sextant).
-  const top = [...picked.keys()].sort((a, b) => chunkBest[b] - chunkBest[a] || a - b)[0];
+  const top = [...picked.keys()].filter((ci) => !whole.has(ci)).sort((a, b) => chunkBest[b] - chunkBest[a] || a - b)[0];
   if (top !== undefined) {
     const fillEnd = Math.min(budget, used + FILL_MAX_TOKENS);
     for (const s of scored.filter((x) => x.chunkIndex === top).sort((a, b) => a.position - b.position)) {
@@ -1458,9 +1474,11 @@ export function compressContext(query: string, chunks: RetrievedChunk[], opts: C
   };
   const out = keptIndices.map((ci) => {
     const positions = [...picked.get(ci)!].sort((a, b) => a - b);
-    const body = positions
-      .map((p) => scored.find((s) => s.chunkIndex === ci && s.position === p)!.text)
-      .join(" ");
+    const body = whole.has(ci)
+      ? chunks[ci].body
+      : positions
+          .map((p) => scored.find((s) => s.chunkIndex === ci && s.position === p)!.text)
+          .join(" ");
     // relevance (0..1), what the UI shows: the share of the question's words the title and the best
     // sentence cover, unweighted. The ranking's IDF weights are relative to the candidates: the topic
     // word itself ("monsoon"), in every sentence, weighed almost nothing, and the exact article read
