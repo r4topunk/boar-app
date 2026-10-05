@@ -77,7 +77,7 @@ import { attributeCitations, checkCitations } from "./citations";
 import { calculate } from "./calculators";
 import { travelDistanceAnswer } from "./travelDistance";
 import { verdictGuard } from "./verdictGuard";
-import { computedVerdictAnswer } from "./computedVerdict";
+import { overrideVerdict } from "./verdictOverride";
 import { arithmeticAnswer } from "./arithmetic";
 import { emergencyNumbersAnswer } from "./emergencyNumbers";
 import { coHazardAnswer, isCoHazardQuestion } from "./coHazard";
@@ -1267,33 +1267,6 @@ export function createAnswerer(deps: AnswerDeps) {
         finalText = stripped;
         return stripped;
       };
-      // CV (cut 3 dev, coordinator CV-criterion): a verdict question computable from numbers (two-entity comparison, a number or a
-      // year threshold, "is X the largest ...?") asks the 4B for the figures only; the engine computes the verdict and renders
-      // verdict + Facts + at most 2 constrained sentences. EN, fast tier, no health, card or detector fire. Any parse failure,
-      // unknown unit or tie abstains here and the normal path below answers.
-      if (!health && !pt && !isSpanishQuestion(req.query) && !learned?.fire && genTier !== "deep" && gen.mode !== "multipass" && !req.reuseSources?.length && !req.place) {
-        let cvDone: Awaited<ReturnType<typeof computedVerdictAnswer>> = null;
-        try {
-          cvDone = await computedVerdictAnswer(req.query, (system, user, maxTokens) =>
-            deps.engine.generate({
-              ...taskRequest(system, user, "Reply:", deps.engine.hasEmbeddedChatTemplate()),
-              nPredict: maxTokens,
-              temperature: 0,
-              enableThinking: false,
-            })
-          );
-        } catch (e: any) {
-          console.warn("[answer] computed verdict failed, normal path:", e?.message ?? e);
-        }
-        if (stopRequested) return finish(genTier, "stopped", "", [], receipt({ retrievalMs, loadMs }));
-        if (cvDone) {
-          reasonCodes.push("answer:computed-verdict", `cv:${cvDone.kind}`);
-          markVisible();
-          emit({ type: "token", answerId, tier: genTier, text: cvDone.text });
-          return finish(genTier, "success", cvDone.text, [], receipt({ retrievalMs, loadMs, totalMs: deps.now() - t0 }));
-        }
-      }
-
       try {
         if (gen.mode === "multipass") {
           const r = await deps.runMultipass(
@@ -1471,6 +1444,30 @@ export function createAnswerer(deps: AnswerDeps) {
           reasonCodes.push(`verdict-guard:${vg.kind}`);
           text = vg.text;
           finalText = text;
+        }
+      }
+      // CVO (cut 3 dev, coordinator CVO-criterion): for a comparison or a number-threshold question, the 4B is asked for the
+      // figures once more and the engine computes the verdict; only when it disagrees with the verdict the answer above states
+      // is that one sentence rewritten and a "Facts (model recall)" line appended. Same scope as CV: EN, fast tier, no health,
+      // no detector fire, no reused sources or place. Any abstain (parse, guard, tie, unreadable verdict) leaves the answer as is.
+      if (!health && !pt && !isSpanishQuestion(req.query) && !learned?.fire && genTier !== "deep" && gen.mode !== "multipass" && !req.reuseSources?.length && !req.place && text.trim() && !stopRequested) {
+        try {
+          const cvo = await overrideVerdict(req.query, text, (system, user, maxTokens) =>
+            deps.engine.generate({
+              ...taskRequest(system, user, "Reply:", deps.engine.hasEmbeddedChatTemplate()),
+              nPredict: maxTokens,
+              temperature: 0,
+              enableThinking: false,
+            })
+          );
+          if (cvo.routed) reasonCodes.push("cvo:routed");
+          if (cvo.text !== null && !stopRequested) {
+            reasonCodes.push(`cvo:override-${cvo.kind}`);
+            text = cvo.text;
+            finalText = text;
+          }
+        } catch (e: any) {
+          console.warn("[answer] cvo failed, answer kept:", e?.message ?? e);
         }
       }
       if (stopRequested) return finish(genTier, "stopped", text, sources, baseReceipt);

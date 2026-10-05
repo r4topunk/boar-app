@@ -1011,7 +1011,8 @@ export async function computedVerdictAnswer(query: string, generate: Generate, o
   return answerPlan(plan, generate, opts);
 }
 
-export async function answerPlan(plan: VerdictPlan, generate: Generate, opts: RunOptions = {}): Promise<ComputedVerdict | null> {
+/** The computed verdict (the guard included) for a plan, from the 4B's recalled figures; null = abstain. CVO uses this without the render. */
+export async function computeFromPlan(plan: VerdictPlan, generate: Generate): Promise<Computed | null> {
   let computed: Computed | null = null;
   if (plan.kind === "literal") computed = computeLiteral(plan);
   else if (plan.kind === "distance") computed = computeDistance(plan);
@@ -1036,6 +1037,11 @@ export async function answerPlan(plan: VerdictPlan, generate: Generate, opts: Ru
       computed = computeSuperlativeFrom(plan, reply);
     }
   }
+  return computed;
+}
+
+export async function answerPlan(plan: VerdictPlan, generate: Generate, opts: RunOptions = {}): Promise<ComputedVerdict | null> {
+  const computed = await computeFromPlan(plan, generate);
   if (!computed) return null;
   const note = plan.kind === "literal" ? null : plan.kind === "distance" ? "Straight-line distances computed from the cities' coordinates." : CAVEAT;
   let text = `${computed.verdict}\n\n${factsBlock(computed.facts, note)}`;

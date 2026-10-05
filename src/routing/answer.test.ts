@@ -2083,49 +2083,59 @@ describe("answer(): SBt reviewed snakebite text (cut-3 final candidate)", () => 
   });
 });
 
-describe("answer(): computed verdict (CV, cut 3 dev)", () => {
-  const factsReply = (system: string) => (system.startsWith("Write one") ? "" : "8849 | m | 2020\n8611 | m | 2020");
-  it("a verdict question is answered from the model's figures: verdict, Facts, no sources, one reason code", async () => {
+describe("answer(): computed-verdict override (CVO, cut 3 dev)", () => {
+  const isFacts = (opts: GenerateOptions) => (opts.messages?.[0]?.content ?? "").startsWith("You are a fact lookup tool");
+  const setup = (answerText: string, facts: string) => {
     f.installed = [lfm];
     f.activeId = "lfm8";
     f.retrieved = [];
-    f.deps.engine.generate = async (opts) => factsReply(opts.messages?.[0]?.content ?? "");
-    const { events, result } = await collect("Which is taller, Everest or K2?");
-    expect(result.text).toMatch(/^Everest is taller than K2\.\n\nFacts:\n- Everest: height 8,849 m\n- K2: height 8,611 m/);
-    expect(result.receipt.reasonCodes).toEqual(expect.arrayContaining(["answer:computed-verdict", "cv:compare"]));
-    expect(result.sources).toEqual([]);
-    expect(events.find((e) => e.type === "done")).toMatchObject({ outcome: "success" });
-  });
-  it("uses a short, deterministic, no-thinking call", async () => {
-    f.installed = [lfm];
-    f.activeId = "lfm8";
-    f.retrieved = [];
-    const seen: GenerateOptions[] = [];
+    seen.length = 0;
     f.deps.engine.generate = async (opts) => {
       seen.push(opts);
-      return factsReply(opts.messages?.[0]?.content ?? "");
+      return isFacts(opts) ? facts : answerText;
     };
-    await collect("Which is taller, Everest or K2?");
-    expect(seen[0]).toMatchObject({ temperature: 0, enableThinking: false });
-    expect(seen[0].nPredict).toBeLessThanOrEqual(96);
+  };
+  const seen: GenerateOptions[] = [];
+  const Q = "Which is taller, Everest or K2?";
+  const FACTS = "Everest | 8849 | m\nK2 | 8611 | m";
+  const ANS = "Everest is taller than K2. It is the highest mountain above sea level.";
+  it("agree: the cut 3 answer comes back byte-identical (the facts call still ran)", async () => {
+    setup(ANS, FACTS);
+    const { events, result } = await collect(Q);
+    expect(result.text.endsWith(ANS)).toBe(true);
+    expect(result.text).not.toMatch(/Facts \(model recall\)/);
+    expect(result.receipt.reasonCodes).toContain("cvo:routed");
+    expect(result.receipt.reasonCodes.some((c) => c.startsWith("cvo:override"))).toBe(false);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toMatchObject({ temperature: 0, enableThinking: false });
+    expect((events.find((e) => e.type === "done") as any).finalText).toBe(result.text);
   });
-  it("abstains to the normal path when the figures don't parse", async () => {
-    f.installed = [lfm];
-    f.activeId = "lfm8";
-    f.retrieved = [];
-    f.deps.engine.generate = async () => "Everest is taller, I think.";
-    const { result } = await collect("Which is taller, Everest or K2?");
-    expect(result.text).toMatch(/Everest is taller, I think\.$/);
-    expect(result.receipt.reasonCodes).not.toContain("answer:computed-verdict");
+  it("disagree: only the verdict sentence changes, one Facts (model recall) line is appended", async () => {
+    setup("K2 is taller than Everest. It is the highest mountain above sea level.", FACTS);
+    const { events, result } = await collect(Q);
+    expect(result.text).toMatch(/Everest is taller than K2\. It is the highest mountain above sea level\.\n\nFacts \(model recall\): Everest: height 8,849 m; K2: height 8,611 m$/);
+    expect(result.receipt.reasonCodes).toEqual(expect.arrayContaining(["cvo:routed", "cvo:override-compare"]));
+    expect((events.find((e) => e.type === "done") as any).finalText).toBe(result.text);
   });
-  it("never on a health question or a PT question", async () => {
-    f.installed = [lfm];
-    f.activeId = "lfm8";
-    f.retrieved = [];
-    f.deps.engine.generate = async () => "8849 | m | 2020\n8611 | m | 2020";
-    for (const q of ["Is it safe to take more than 2 pills taller than a tree?", "Qual é maior, o Everest ou o K2?"]) {
+  it("guard fail: the answer stands (a figure the sanity guard rules out)", async () => {
+    setup("The Queen Mary 2 is longer than the Titanic. It is a modern liner.", "Titanic | 269 | km\nQueen Mary 2 | 345 | m");
+    const { result } = await collect("Which is longer, the Titanic or the Queen Mary 2?");
+    expect(result.text.endsWith("The Queen Mary 2 is longer than the Titanic. It is a modern liner.")).toBe(true);
+    expect(result.text).not.toMatch(/Facts \(model recall\)/);
+    expect(result.receipt.reasonCodes).toContain("cvo:routed");
+    expect(result.receipt.reasonCodes.some((c) => c.startsWith("cvo:override"))).toBe(false);
+  });
+  it("not routed: no facts call, one generation, no cvo code", async () => {
+    setup("Paris is the capital of France.", "never used");
+    const { result } = await collect("What is the capital of France?");
+    expect(seen).toHaveLength(1);
+    expect(result.receipt.reasonCodes.some((c) => c.startsWith("cvo:"))).toBe(false);
+  });
+  it("never on a PT question or a health question", async () => {
+    setup("O Everest é maior que o K2.", FACTS);
+    for (const q of ["Qual é maior, o Everest ou o K2?", "Is it safe to take more than 2 pills taller than a tree?"]) {
       const { result } = await collect(q);
-      expect(result.receipt.reasonCodes).not.toContain("answer:computed-verdict");
+      expect(result.receipt.reasonCodes.some((c) => c.startsWith("cvo:"))).toBe(false);
     }
   });
 });

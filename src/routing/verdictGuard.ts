@@ -426,3 +426,50 @@ export function verdictGuard(question: string, answer: string): VerdictGuardResu
   if (!segs.length) return null;
   return checkDate(question, segs) ?? checkCompare(question, segs) ?? checkRank(question, segs);
 }
+
+// ---- CVO: the verdict an answer states, and rewriting only that sentence ----
+
+export type AnswerVerdict = { kind: "yesno"; yes: boolean } | { kind: "which"; winner: 0 | 1 };
+
+/**
+ * The verdict the answer's first sentence states, read the way checkCompare reads it (VG v3 extraction): a leading
+ * Yes/No for yes/no questions; for "which …, A or B?" the entity the sentence names with its comparative, mapped through the
+ * question's polarity. `names` are the two entities in question order. Null when it can't be read (no flag, no override).
+ */
+export function answerVerdict(question: string, answer: string, form: "which" | "yesno", names: [string, string]): AnswerVerdict | null {
+  if (!question.trim() || !answer.trim()) return null;
+  const segs = segments(answer.replace(INLINE_NOTE, ""));
+  if (!segs.length) return null;
+  const v0 = segs[0].text;
+  if (form === "yesno") {
+    const v = VERDICT.exec(v0);
+    return v ? { kind: "yesno", yes: v[1].toLowerCase() === "yes" } : null;
+  }
+  const which = WHICH_Q.exec(question);
+  if (!which) return null;
+  const pol = polarity(which[1]);
+  if (!pol) return null;
+  const [ka, kb] = entityKeys(names[0], names[1]);
+  if (!ka.length || !kb.length) return null;
+  const res: [RegExp, RegExp] = [mentionRe(ka), mentionRe(kb)];
+  const ms = mentions(v0, res);
+  if (!ms.length) return null;
+  const vpol = polarity(v0);
+  if (!vpol) return null;
+  const than = /\bthan\b/i.exec(v0);
+  let named: 0 | 1;
+  if (than && ms.some((m) => m.index < than.index) && ms.some((m) => m.index > than.index)) named = ms.find((m) => m.index < than.index)!.who;
+  else if (new Set(ms.map((m) => m.who)).size === 1) named = ms[0].who;
+  else return null;
+  const claimedA = vpol === pol ? named === 0 : named === 1;
+  return { kind: "which", winner: claimedA ? 0 : 1 };
+}
+
+/** The answer with only its first sentence (the verdict sentence, segmented as VG does) replaced; everything else byte-identical. */
+export function replaceVerdictSentence(answer: string, sentence: string): string | null {
+  const segs = segments(answer);
+  if (!segs.length) return null;
+  const at = answer.indexOf(segs[0].text);
+  if (at < 0) return null;
+  return answer.slice(0, at) + sentence + answer.slice(at + segs[0].text.length);
+}
