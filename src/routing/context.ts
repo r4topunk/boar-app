@@ -765,10 +765,10 @@ export function uncitedPreface(pt: boolean): string {
 export const NO_SOURCE_INSTRUCTION =
   // The app's own line is the one notice (gate cd1478a: asked to say it, the 4B translated it under "Responda em
   // português" and the notice came out twice). The model isn't asked to say it, only told why.
-  "No source in the offline library covers this question; the app already tells the reader. Do not mention sources or the library. " +
+  "No source covers this question; the app already tells the reader. Don't mention sources or the library. " +
   // s32 (ee1f2b7): "Only state what you are sure of" made the 4B drop list items (the Danube without
   // Moldova). The compact model no longer answers from memory unasked (6e5e9b7), so ask for a full answer.
-  "Answer completely; if you are unsure of a specific detail, say which one.";
+  "Answer completely; if unsure of a detail, say which.";
 
 // A model's own "not from an offline source" opening, EN and PT, as the gates saw it: "This answer is not from an
 // offline source.", "Esta resposta não está em um banco de dados offline.", "Essa resposta não está em uma fonte

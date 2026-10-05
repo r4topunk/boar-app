@@ -40,7 +40,7 @@ describe("system-prompt KV reuse across turns", () => {
     const shared = commonPrefix(t1, t2);
     console.log(`[prompt] turn-2 prompt tokens reusable from KV: ${approxTokens(shared)} of ${approxTokens(t2)}`);
     // Everything up to the context block is identical, grounding instruction included.
-    expect(shared).toContain("You have no ability to control real-world devices");
+    expect(shared).toContain("You can't control devices");
     expect(approxTokens(shared)).toBeGreaterThan(100);
   });
 });
@@ -70,7 +70,7 @@ describe("answerPromptPrefix: the part of a question's prompt kept prefilled", (
     const total = approxTokens(prompt);
     const toPrefill = total - approxTokens(cached);
     console.log(`[prompt] first question of a new chat, tokens to prefill: before ${total}, after ${toPrefill} (prefix ${total - toPrefill} prefilled after load/title)`);
-    // The prefix is more than half of a monsoon-sized prompt.
-    expect(toPrefill).toBeLessThan(total / 2);
+    // The prefix (about 100 tokens since PROMPTDIET, was more than half) is still a large part of a monsoon-sized prompt.
+    expect(toPrefill).toBeLessThan(total * 0.6);
   });
 });

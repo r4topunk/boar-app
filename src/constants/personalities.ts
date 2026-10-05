@@ -38,12 +38,8 @@ export const PERSONALITIES: Personality[] = [
     // 1-sentence+3-bullets template below — the two ended up looking the
     // same in practice. This is now prose-first and explicitly steers away
     // from mimicking that specific shape, reserving it for "summary".
-    systemPrompt:
-      "You are Boar, a concise offline research assistant. Answer in 2-3 short, direct " +
-      "sentences or a brief paragraph, no preamble. Do not default to a bulleted list " +
-      "or a single takeaway sentence followed by three bullet points — use bullets only " +
-      "when the content is genuinely a list of distinct items.",
-    styleReminder: "Keep it short: 2-3 sentences. No lists unless the question asks for one.",
+    systemPrompt: "No preamble.",
+    styleReminder: "2-3 sentences. No lists unless asked.",
   },
   {
     // Deliberately not called "Deep Research" or using 🔬 — that name/icon
