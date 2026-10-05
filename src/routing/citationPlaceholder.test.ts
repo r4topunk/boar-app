@@ -15,7 +15,7 @@ describe("no literal [n] citation placeholder", () => {
       ...assembleChatMessages("q", []).map((m) => m.content),
     ];
     for (const t of texts) expect(t).not.toContain("[n]");
-    expect(assemblePrompt("q", src)).toContain("like [1]");
+    expect(assemblePrompt("q", src)).toContain("like [1] or [2]");
   });
 
   it("in the places answer text", () => {

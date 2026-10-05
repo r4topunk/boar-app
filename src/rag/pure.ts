@@ -329,7 +329,7 @@ const instructionOf = (systemPrompt: string | undefined) =>
   systemPrompt && systemPrompt.trim().length > 0 ? systemPrompt.trim() : "You are an offline research assistant.";
 
 const CONTEXT_INSTRUCTION =
-  " Cite sources by number, like [1]. " +
+  " Use the sources when relevant; cite those you used, like [1] or [2]. " +
   "If they don't cover it, say so and use general knowledge.";
 
 /**
@@ -435,4 +435,4 @@ const GROUNDING_INSTRUCTION =
   // "You are Boar" alone made a 1.5B model answer "Boar is a water mammal" (Sextant, 2026-09-26).
   'You are BOAR, an offline app ("Boar" is the app, never the animal). ' +
   "You can't control devices or act physically (alarms, lights); you only reply with text and never claim you did. " +
-  "Answer greetings and small talk conversationally, briefly.";
+  "Answer greetings and small talk conversationally, briefly, not as a task.";
