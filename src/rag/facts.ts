@@ -1,0 +1,280 @@
+/**
+ * FACTS (coordinator arm, 2026-10-06; criterion rnd/research/coordinator/arms/facts/FACTS-criterion.md 4328960e…):
+ * a structured-knowledge instant answer from a compact offline table (Wikidata, CC0; facts.v1.json).
+ *
+ * Fires only when (a) the question names ≥ 1 table entity by label/alias, found with the same word n-grams the pack
+ * title lookup uses (wikiPack.titleCandidates), and (b) its wording matches exactly one property template of the
+ * lexicon below. One entity → the value with unit, "as of" year and a source line; two entities + a comparison word →
+ * a computed verdict. Anything else (no entity, 0 or ≥ 2 templates, an unsupported slot, an entity without the value,
+ * 3+ entities) → null and the normal path. English only; the caller keeps it off health/emergency messages.
+ */
+import table from "./facts.v1.json";
+import { titleCandidates } from "./wikiPack";
+
+type Num = [number, number | null]; // value, "as of" year (point in time) or null
+export interface FactEntity {
+  q: string; // Wikidata id
+  n: string; // English label
+  a?: string[]; // English aliases
+  k: string; // kind: country | city | lake | river | mountain | building | event | award | other
+  d?: string; // English description
+  pop?: Num;
+  area?: number; // km²
+  elev?: number; // m
+  height?: number; // m
+  len?: number; // km
+  depth?: number; // m
+  cap?: string[];
+  cur?: string[];
+  lang?: string[];
+  cont?: string[];
+  bord?: string[];
+  plug?: string[];
+  volt?: number[];
+  hz?: number[];
+  inc?: string; // "YYYY-MM-DD" or "YYYY"
+  end?: string;
+  loc?: string[];
+  win?: Record<string, string[]>; // year → winners
+  ctry?: string[]; // country (P17) of a place
+  t?: string[]; // instance of (P31), mountains only
+}
+interface Table { snapshot: string; entities: FactEntity[] }
+const T = table as unknown as Table;
+
+export type FactTemplate =
+  | "population" | "area" | "capital" | "currency" | "languages" | "continent" | "borders"
+  | "height" | "length" | "depth" | "dates" | "electricity" | "host" | "winner";
+
+/** Property lexicon: the wording that asks for each template (lowercase; whole words/phrases). */
+export const FACT_LEXICON: Record<FactTemplate, string[]> = {
+  population: ["population", "populous", "inhabitants", "residents", "how many people", "more people", "fewer people", "less people", "people live", "people living"],
+  area: ["area", "how big", "square kilometres", "square kilometers", "square km", "sq km", "km2", "km²", "square miles", "sq mi"],
+  capital: ["capital", "capital city"],
+  currency: ["currency", "currencies"],
+  languages: ["language", "languages", "official language", "official languages", "spoken"],
+  continent: ["continent", "which continent"],
+  borders: ["border", "borders", "bordering", "neighbouring countries", "neighboring countries", "neighbours", "neighbors"],
+  height: ["how high", "how tall", "height", "elevation", "taller", "higher", "tallest", "highest"],
+  length: ["how long is", "how long are", "length", "longer", "longest", "km long", "miles long"],
+  depth: ["how deep", "depth", "deepest", "deeper", "deep"],
+  dates: ["built", "founded", "established", "constructed", "erected", "inception", "came down", "come down", "fell", "fall of", "torn down", "demolished", "dissolved"],
+  electricity: ["plug", "plugs", "plug type", "socket", "sockets", "outlet", "outlets", "voltage", "volts", "mains", "adapter", "adaptor"],
+  host: ["host", "hosted", "hosting", "held"],
+  winner: ["won", "win", "winner", "winners", "received", "awarded", "laureate"],
+};
+
+/** Slots the table cannot answer, and explanation wording: any of these → no fire (the model answers). */
+const VETO = [
+  "density", "densely", "gdp", "economy", "time zone", "timezone", "driving side", "drive on", "climate", "weather", "religion",
+  "president", "prime minister", "leader", "government", "history", "historically", "known for", "why", "explain", "describe",
+  "overview", "tell me about", "essentials", "key facts", "how did", "independent", "independence", "safe", "sick", "sickness",
+  "danger", "dangerous", "visa", "flight", "take", "stay", "per capita",
+];
+const COMPARE = ["more", "less", "fewer", "than", "bigger", "larger", "smaller", "higher", "taller", "longer", "shorter", "deeper", "shallower", "or", "compare", "compared", "versus", "vs"];
+const GREATER = ["more", "bigger", "larger", "higher", "taller", "longer", "deeper"];
+const LESSER = ["less", "fewer", "smaller", "lower", "shorter", "shallower"];
+const YES_NO = /^(is|are|does|do|did|has|have|was|were|can|could|would|will)\b/i;
+const QUESTION = /\?\s*$|^(what|which|who|when|where|how|is|are|does|do|did|has|have|was|were|can|could|would|will|if|tell|give|list|name)\b/i;
+
+const has = (low: string, cue: string) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${cue.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`, "u").test(low);
+
+let index: Map<string, FactEntity[]> | null = null;
+function entityIndex(): Map<string, FactEntity[]> {
+  if (index) return index;
+  index = new Map();
+  for (const e of T.entities) {
+    for (const name of [e.n, ...(e.a ?? [])]) {
+      const key = name.toLowerCase();
+      // Short aliases ("US", "UK", "PRC") only as the question's own upper-case token (checked at lookup).
+      if (key.length < 2) continue;
+      const list = index.get(key) ?? [];
+      if (!list.includes(e)) list.push(e);
+      index.set(key, list);
+    }
+  }
+  return index;
+}
+
+/** Entities the question names, in question order, longest n-gram first; a word inside a found name never counts again. */
+export function factEntities(query: string): FactEntity[] {
+  const idx = entityIndex();
+  const opening = (query.match(/[\p{L}\p{N}]+/u)?.[0] ?? "").toLowerCase();
+  const used: string[] = [];
+  const found: Array<{ e: FactEntity; at: number }> = [];
+  const low = query.toLowerCase();
+  for (const cand of titleCandidates(query)) {
+    let lower = cand.toLowerCase();
+    if (used.some((u) => has(u, lower))) continue;
+    const single = !cand.includes(" ");
+    // A lone word must be written as a name (capitalized), and never be the sentence's opening word.
+    if (single && (!/^\p{Lu}/u.test(cand) || lower === opening)) continue;
+    if (cand.length <= 3 && cand !== cand.toUpperCase()) continue;
+    let list = idx.get(lower);
+    if (!list && lower.startsWith("the ")) list = idx.get((lower = lower.slice(4)));
+    if (!list) continue;
+    // Same name, several entities: the exact label wins; still ambiguous → the most populous; otherwise skip.
+    const exact = list.filter((e) => e.n.toLowerCase() === lower);
+    const pool = exact.length ? exact : list;
+    const pick = pool.length === 1 ? pool[0] : [...pool].sort((x, y) => (y.pop?.[0] ?? -1) - (x.pop?.[0] ?? -1))[0];
+    if (pool.length > 1 && !pick.pop) continue;
+    used.push(lower);
+    if (!found.some((f) => f.e === pick)) found.push({ e: pick, at: low.indexOf(lower) });
+  }
+  return found.sort((x, y) => x.at - y.at).map((f) => f.e);
+}
+
+/** The templates whose wording the question uses. */
+export function factTemplates(query: string): FactTemplate[] {
+  const low = query.toLowerCase().replace(/[’']/g, "'");
+  return (Object.keys(FACT_LEXICON) as FactTemplate[]).filter((t) => FACT_LEXICON[t].some((c) => has(low, c)));
+}
+
+const fmt = (n: number, d = 0) => n.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: 0 });
+const year = (s?: string) => (s ? Number(s.slice(0, 4)) : null);
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const date = (s: string) => (s.length >= 10 ? `${Number(s.slice(8, 10))} ${MONTHS[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)}` : s.slice(0, 4));
+const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const millions = (n: number) => (n >= 1e9 ? `${fmt(n / 1e9, 2)} billion` : n >= 1e6 ? `${fmt(n / 1e6, 1)} million` : fmt(n));
+
+/** The numeric value of a template for an entity, with its phrase; null when the table has none. */
+function numeric(t: FactTemplate, e: FactEntity): { v: number; text: string; asOf: number | null } | null {
+  switch (t) {
+    case "population":
+      return e.pop ? { v: e.pop[0], text: `${millions(e.pop[0])}${e.pop[1] ? ` (${e.pop[1]})` : ""}`, asOf: e.pop[1] } : null;
+    case "area":
+      return e.area ? { v: e.area, text: `${fmt(e.area)} km² (${fmt(e.area / 2.58999)} sq mi)`, asOf: null } : null;
+    case "height": {
+      const v = e.height ?? e.elev;
+      return v ? { v, text: `${fmt(v)} m (${fmt(v * 3.28084)} ft)`, asOf: null } : null;
+    }
+    case "length":
+      return e.len ? { v: e.len, text: `${fmt(e.len)} km (${fmt(e.len / 1.609344)} mi)`, asOf: null } : null;
+    case "depth":
+      return e.depth ? { v: e.depth, text: `${fmt(e.depth)} m`, asOf: null } : null;
+    default:
+      return null;
+  }
+}
+
+const NOUN: Partial<Record<FactTemplate, string>> = { population: "population", area: "area", height: "height", length: "length", depth: "maximum depth" };
+const MORE: Partial<Record<FactTemplate, string>> = { population: "has more people than", area: "is larger by area than", height: "is taller than", length: "is longer than", depth: "is deeper than" };
+const LESS: Partial<Record<FactTemplate, string>> = { population: "has fewer people than", area: "is smaller by area than", height: "is lower than", length: "is shorter than", depth: "is shallower than" };
+
+function source(asOf: number | null): string {
+  return `\n\nSource: Wikidata (CC0), offline table as of ${T.snapshot}${asOf ? `; figure dated ${asOf}` : ""}.`;
+}
+
+/** One entity, one template → the value line; null when the entity has no value for it. */
+function single(t: FactTemplate, e: FactEntity, query: string): string | null {
+  const name = e.n;
+  const where = e.ctry?.length && !e.ctry.some((c) => e.d?.includes(c)) ? list(e.ctry) : "";
+  const types = (e.t ?? []).filter((x) => !e.d?.includes(x));
+  const inner = [[e.d, where].filter(Boolean).join(", "), types.length ? `type: ${types.join(", ")}` : ""].filter(Boolean).join("; ");
+  const head = inner ? `${name} (${inner})` : name;
+  const num = numeric(t, e);
+  if (num) {
+    const what = t === "height" && !e.height ? "elevation" : NOUN[t]!;
+    return `${head}: ${what} ${num.text}.${source(num.asOf)}`;
+  }
+  switch (t) {
+    case "capital":
+      return e.cap?.length ? `The capital of ${name} is ${list(e.cap)}.${source(null)}` : null;
+    case "currency":
+      return e.cur?.length ? `${name}'s currency: ${list(e.cur)}.${source(null)}` : null;
+    case "languages":
+      return e.lang?.length ? `Official language${e.lang.length > 1 ? "s" : ""} of ${name}: ${list(e.lang)}.${source(null)}` : null;
+    case "continent":
+      return e.cont?.length ? `${name} is in ${list(e.cont)}.${source(null)}` : null;
+    case "borders":
+      return e.bord?.length ? `${name} borders ${list(e.bord)}.${source(null)}` : null;
+    case "dates": {
+      if (!e.inc) return null;
+      const end = e.end ? `; it ended (came down / was dissolved) on ${date(e.end)}` : "";
+      return `${head}: built/founded ${date(e.inc)}${end}.${source(null)}`;
+    }
+    case "electricity": {
+      if (!e.plug?.length && !e.volt?.length) return null;
+      const parts = [
+        e.plug?.length ? `plug type${e.plug.length > 1 ? "s" : ""} ${list(e.plug)}` : "",
+        e.volt?.length ? `mains voltage ${e.volt.map((v) => `${v} V`).join(" / ")}` : "",
+        e.hz?.length ? `${e.hz.map((v) => `${v} Hz`).join(" / ")}` : "",
+      ].filter(Boolean);
+      return `${name}: ${parts.join(", ")}. Where two voltages are listed, it differs by region: check the socket or ask locally.${source(null)}`;
+    }
+    case "host":
+      return e.loc?.length ? `${name}: held in ${list(e.loc)}.${source(null)}` : null;
+    case "winner": {
+      const y = query.match(/\b(1[89]\d\d|20\d\d)\b/)?.[1];
+      const w = y ? e.win?.[y] : undefined;
+      return w?.length ? `${name}, ${y}: ${list(w)}.${source(null)}` : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** Two entities and a numeric template → the computed verdict; null when either value is missing or they tie. */
+function compare(t: FactTemplate, a: FactEntity, b: FactEntity, query: string): string | null {
+  const x = numeric(t, a);
+  const y = numeric(t, b);
+  if (!x || !y || x.v === y.v) return null;
+  const low = query.toLowerCase();
+  const asOf = Math.max(x.asOf ?? 0, y.asOf ?? 0) || null;
+  const verdict = `${x.v > y.v ? a.n : b.n} ${MORE[t]} ${x.v > y.v ? b.n : a.n}: ${a.n} ${x.text} vs ${b.n} ${y.text}.`;
+  if (YES_NO.test(query.trim())) {
+    const greater = GREATER.some((w) => has(low, w));
+    const lesser = LESSER.some((w) => has(low, w));
+    if (greater === lesser) return null;
+    const yes = greater ? x.v > y.v : x.v < y.v;
+    return `${yes ? "Yes" : "No"}. ${verdict}${source(asOf)}`;
+  }
+  return `${verdict}${source(asOf)}`;
+}
+
+/** Height of one entity against the depth of a lake: would it stick out of the water? */
+function fit(tall: FactEntity, lake: FactEntity, query: string): string | null {
+  const h = tall.height ?? tall.elev;
+  const d = lake.depth;
+  if (!h || !d) return null;
+  const low = query.toLowerCase();
+  const above = h > d;
+  const gap = Math.abs(h - d);
+  const asksOut = /\b(stick|poke|rise|be|show) (out|above)|\breach the surface|\babove the (water|surface)|\bbreak the surface/.test(low);
+  const asksUnder = /\b(submerged|underwater|under water|covered|disappear)/.test(low);
+  const lead = asksOut ? (above ? "Yes. " : "No. ") : asksUnder ? (above ? "No. " : "Yes. ") : "";
+  return (
+    `${lead}${tall.n} is ${fmt(h)} m ${tall.height ? "tall" : "high"}; ${lake.n} is ${fmt(d)} m deep at its deepest point, so its top would be ` +
+    `${above ? `about ${fmt(gap)} m above the surface` : `about ${fmt(gap)} m below the surface (fully submerged)`}.${source(null)}`
+  );
+}
+
+export interface FactAnswer {
+  kind: "facts";
+  template: FactTemplate;
+  entities: string[];
+  text: string;
+}
+
+/** The FACTS instant answer, or null (the question takes the normal path). English questions only. */
+export function factsAnswer(query: string): FactAnswer | null {
+  const q = query.trim();
+  if (!q || !QUESTION.test(q)) return null;
+  const low = q.toLowerCase().replace(/[’']/g, "'");
+  if (VETO.some((w) => has(low, w))) return null;
+  const templates = factTemplates(q);
+  if (templates.length !== 1) return null;
+  const t = templates[0];
+  const ents = factEntities(q);
+  if (!ents.length || ents.length > 2) return null;
+  const done = (text: string | null): FactAnswer | null => (text ? { kind: "facts", template: t, entities: ents.map((e) => e.q), text } : null);
+  const comparing = COMPARE.some((w) => has(low, w));
+  if (ents.length === 1) return comparing ? null : done(single(t, ents[0], q));
+  // Two entities: a comparison of one numeric value, or a height against a lake's depth.
+  if (t === "depth") {
+    const lake = ents.find((e) => e.depth);
+    const tall = ents.find((e) => e !== lake && (e.height ?? e.elev));
+    if (lake && tall && !tall.depth) return done(fit(tall, lake, q));
+  }
+  return comparing && NOUN[t] ? done(compare(t, ents[0], ents[1], q)) : null;
+}
