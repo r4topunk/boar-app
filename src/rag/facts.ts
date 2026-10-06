@@ -10,6 +10,10 @@
  * r2 (DATA-REVIEW.md §4): the table is gated at build time (no founding year for countries/cities, population only
  * if dated ≥ 2020, no former/proposed/unbuilt entities or out-of-range values, nickname aliases removed); here a name
  * must be typed capitalised word by word, and a name with two entities (or a known outside homonym) is not answered.
+ * r3 (FACTS-RECALL.md): a one-word country or capital name may be typed lowercase (not the common-word risk list);
+ * aliases China / UK / Britain / US / USA / America and "the X" aliases ("the Amazon"); "size of" and "bigger/larger/
+ * smaller than" ask for area; a name glued to an unknown capitalised word (Paris Hilton) or a compound property word
+ * (area code) does not fire; a population dated before 2023 prints "(dated YEAR)".
  */
 import table from "./facts.v1.json";
 import { titleCandidates } from "./wikiPack";
@@ -52,7 +56,7 @@ export type FactTemplate =
 /** Property lexicon: the wording that asks for each template (lowercase; whole words/phrases). */
 export const FACT_LEXICON: Record<FactTemplate, string[]> = {
   population: ["population", "populous", "inhabitants", "residents", "how many people", "more people", "fewer people", "less people", "people live", "people living"],
-  area: ["area", "how big", "square kilometres", "square kilometers", "square km", "sq km", "km2", "km²", "square miles", "sq mi"],
+  area: ["area", "how big", "size of", "square kilometres", "square kilometers", "square km", "sq km", "km2", "km²", "square miles", "sq mi"],
   capital: ["capital", "capital city"],
   currency: ["currency", "currencies"],
   languages: ["language", "languages", "official language", "official languages", "spoken"],
@@ -74,6 +78,13 @@ const VETO = [
   "overview", "tell me about", "essentials", "key facts", "how did", "independent", "independence", "safe", "sick", "sickness",
   "danger", "dangerous", "visa", "flight", "take", "stay", "per capita",
 ];
+/** r3: comparative wording that asks for area only when no other property is named ("Which is bigger, Canada or the US?"). */
+const WEAK_AREA = ["bigger than", "larger than", "smaller than", "which is bigger", "which is larger"];
+/** r3: compound phrases whose property word is not the property ("area code", "area of expertise"): removed before matching. */
+const STOP_PHRASES = [
+  "area code", "area codes", "area of expertise", "area of study", "area of interest", "area of focus", "area of research",
+  "capital letter", "capital letters", "capital gains", "capital punishment",
+];
 const COMPARE = ["more", "less", "fewer", "than", "bigger", "larger", "smaller", "higher", "taller", "longer", "shorter", "deeper", "shallower", "or", "compare", "compared", "versus", "vs"];
 const GREATER = ["more", "bigger", "larger", "higher", "taller", "longer", "deeper"];
 const LESSER = ["less", "fewer", "smaller", "lower", "shorter", "shallower"];
@@ -82,20 +93,56 @@ const QUESTION = /\?\s*$|^(what|which|who|when|where|how|is|are|does|do|did|has|
 
 const has = (low: string, cue: string) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${cue.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`, "u").test(low);
 
+/** r3: everyday short names the Wikidata aliases lack (or the r2 nickname gate removed). */
+const R3_ALIASES: Record<string, string[]> = {
+  Q148: ["China"],
+  Q145: ["UK", "U.K.", "the UK", "Britain"],
+  Q30: ["US", "U.S.", "USA", "the USA", "America"],
+  Q3783: ["the Amazon"],
+};
+/** r3: one-word country/capital names that are also common words, first names or part of other places: lowercase never resolves. */
+const LOWER_RISK = new Set([
+  "georgia", "turkey", "chad", "jordan", "guinea", "chile", "china", "america", "us", "wellington", "victoria", "sofia",
+  "israel", "santiago", "kingston", "nice", "reading", "male", "malé",
+]);
+/** r3: r3 aliases that may be typed lowercase ("what currency does the uk use"). */
+const LOWER_ALIASES = ["uk", "u.k", "britain", "usa", "u.s"];
+/** r3: a lowercase name right after one of these is part of another place ("south sudan", "new mexico"): no answer. */
+const MODIFIERS = new Set(["north", "south", "east", "west", "northern", "southern", "eastern", "western", "central", "new", "latin", "equatorial", "american", "papua", "upper", "lower", "great", "french", "british", "dutch"]);
+/** r3: capitalised words that may sit next to a name without making it part of a longer one ("Is Chad …", "What Is The …"). */
+const FUNCTION_WORDS = new Set(["i", "is", "are", "was", "were", "does", "do", "did", "has", "have", "had", "can", "could", "would", "will", "what", "which", "who", "when", "where", "how", "if", "tell", "give", "list", "name", "big", "high", "tall", "long", "deep", "many", "much", "people", "population", "area", "capital", "currency", "language", "languages", "size", "or", "than", "more"]);
+/** r3: a feature word glued to a name of that kind is the same place ("Mount Kilimanjaro", "Danube River"). */
+const FEATURE: Record<string, string> = { mount: "mountain", mt: "mountain", mountain: "mountain", river: "river", lake: "lake" };
+
 let index: Map<string, FactEntity[]> | null = null;
+let lowerOk: Set<string> | null = null;
 function entityIndex(): Map<string, FactEntity[]> {
   if (index) return index;
   index = new Map();
+  const add = (key: string, e: FactEntity) => {
+    const list = index!.get(key) ?? [];
+    if (!list.includes(e)) list.push(e);
+    index!.set(key, list);
+  };
   for (const e of T.entities) {
-    for (const name of [e.n, ...(e.a ?? [])]) {
+    for (const name of [e.n, ...(e.a ?? []), ...(R3_ALIASES[e.q] ?? [])]) {
       const key = name.toLowerCase();
       // Short aliases ("US", "UK", "PRC") only as the question's own upper-case token (checked at lookup).
       if (key.length < 2) continue;
-      const list = index.get(key) ?? [];
-      if (!list.includes(e)) list.push(e);
-      index.set(key, list);
+      add(key, e);
+      // "U.S." is typed as the word "U.S" (titleCandidates drops a trailing dot).
+      if (/\.$/.test(key)) add(key.replace(/\.+$/, ""), e);
     }
   }
+  // r3 gate 1: one-word country and capital labels may be typed lowercase, unless the word is on the risk list.
+  const capitals = new Set(T.entities.filter((e) => e.k === "country").flatMap((e) => (e.cap ?? []).map((c) => c.toLowerCase())));
+  lowerOk = new Set(
+    T.entities
+      .filter((e) => !/\s/.test(e.n) && (e.k === "country" || (e.k === "city" && capitals.has(e.n.toLowerCase()))))
+      .map((e) => e.n.toLowerCase())
+      .concat(LOWER_ALIASES)
+      .filter((n) => !LOWER_RISK.has(n)),
+  );
   return index;
 }
 
@@ -122,17 +169,59 @@ function resolve(query: string): Resolved {
   const used: string[] = [];
   const found: Array<{ e: FactEntity; at: number }> = [];
   const low = query.toLowerCase();
-  for (const cand of titleCandidates(query)) {
+  // Word tokens with offsets, split exactly like titleCandidates (r3: neighbours of a name, a leading "the").
+  const toks = [...query.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu)].map((m) => ({
+    w: m[0].replace(/[.'’-]+$/, ""),
+    s: m.index!,
+    e: m.index! + m[0].length,
+  }));
+  const span = (words: string[]) => {
+    for (let i = 0; i + words.length <= toks.length; i++)
+      if (words.every((w, j) => toks[i + j].w.toLowerCase() === w)) return i;
+    return -1;
+  };
+  const glued = (a: number, b: number) => /^\s+$/.test(query.slice(toks[a].e, toks[b].s));
+  // r3 gate 2: "US" is a stopword ("us") for titleCandidates; typed upper-case it is the country.
+  const cands = titleCandidates(query);
+  if (toks.some((t) => t.w === "US")) cands.push("US");
+  for (const cand of cands) {
     let lower = cand.toLowerCase();
     if (used.some((u) => has(u, lower))) continue;
     const single = !cand.includes(" ");
+    const words = lower.split(/\s+/);
+    const at = span(words);
+    const prev = at > 0 && glued(at - 1, at) ? toks[at - 1] : null;
+    const next = at >= 0 && at + words.length < toks.length && glued(at + words.length - 1, at + words.length) ? toks[at + words.length] : null;
+    // r3 gate 1: a one-word country/capital name may be typed lowercase ("what is the population of canada").
+    const lowerName = single && !/^\p{Lu}/u.test(cand) && lowerOk!.has(lower);
+    // r3: a lowercase multi-word name ("south sudan", "mexico city") still needs capitals, and its inner word must not
+    // answer for it ("sudan", "mexico"): the question is not answered.
+    if (!single && !typedAsName(cand) && idx.has(lower) && words.some((w) => lowerOk!.has(w))) {
+      used.push(lower);
+      ambiguous = true;
+      continue;
+    }
     // A lone word must be written as a name (capitalized), and never be the sentence's opening word.
-    if (single && (!/^\p{Lu}/u.test(cand) || lower === opening)) continue;
-    if (cand.length <= 3 && cand !== cand.toUpperCase()) continue;
-    if (!typedAsName(cand)) continue;
+    if (single && ((!/^\p{Lu}/u.test(cand) && !lowerName) || lower === opening)) continue;
+    if (cand.length <= 3 && cand !== cand.toUpperCase() && !lowerName) continue;
+    if (!lowerName && !typedAsName(cand)) continue;
     let list = idx.get(lower);
-    if (!list && lower.startsWith("the ")) list = idx.get((lower = lower.slice(4)));
+    // r3 gate 2: "the UK", "the Amazon": an alias with a leading "the" matches when the question types the "the".
+    if (!list && prev?.w.toLowerCase() === "the") list = idx.get((lower = `the ${lower}`));
     if (!list) continue;
+    // r3 gate 4: a name glued to a capitalised word that is not in the table is part of a longer name ("Paris Hilton",
+    // "London Eye", "Michael Jordan", "South America"); a lowercase one after "south"/"new" is another place.
+    const foreign = (t: { w: string } | null, i: number) => {
+      if (!t || i <= 0 || !/^\p{Lu}/u.test(t.w)) return false;
+      const w = t.w.toLowerCase();
+      if (FUNCTION_WORDS.has(w) || NAME_STOP.has(w) || idx.has(w)) return false;
+      return !(FEATURE[w] && list!.every((e) => e.k === FEATURE[w]));
+    };
+    if (foreign(prev, at - 1) || foreign(next, at + words.length) || (lowerName && prev && MODIFIERS.has(prev.w.toLowerCase()))) {
+      used.push(lower);
+      ambiguous = true;
+      continue;
+    }
     // Same name, several entities: the exact label wins; two same-label entities (Bandung city/regency) → ambiguous.
     const exact = list.filter((e) => e.n.toLowerCase() === lower);
     const pool = exact.length ? exact : list;
@@ -149,8 +238,12 @@ function resolve(query: string): Resolved {
 
 /** The templates whose wording the question uses. */
 export function factTemplates(query: string): FactTemplate[] {
-  const low = query.toLowerCase().replace(/[’']/g, "'");
-  return (Object.keys(FACT_LEXICON) as FactTemplate[]).filter((t) => FACT_LEXICON[t].some((c) => has(low, c)));
+  let low = query.toLowerCase().replace(/[’']/g, "'");
+  // r3 gate 4: the property word must stand alone ("area code" is not an area).
+  for (const p of STOP_PHRASES) low = low.replace(new RegExp(`\\b${p}\\b`, "g"), " ");
+  const found = (Object.keys(FACT_LEXICON) as FactTemplate[]).filter((t) => FACT_LEXICON[t].some((c) => has(low, c)));
+  // r3 gate 3: "bigger than" / "which is larger" ask for area when nothing else is named.
+  return found.length || !WEAK_AREA.some((c) => has(low, c)) ? found : ["area"];
 }
 
 const fmt = (n: number, d = 0) => n.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: 0 });
@@ -165,7 +258,10 @@ const millions = (n: number) => (n >= 1e9 ? `${fmt(n / 1e9, 2)} billion` : n >= 
 function numeric(t: FactTemplate, e: FactEntity): { v: number; text: string; asOf: number | null } | null {
   switch (t) {
     case "population":
-      return e.pop ? { v: e.pop[0], text: `${millions(e.pop[0])}${e.pop[1] ? ` (${e.pop[1]})` : ""}`, asOf: e.pop[1] } : null;
+      // r3 gate 5: a figure dated before 2023 says so ("(dated 2021)").
+      return e.pop
+        ? { v: e.pop[0], text: `${millions(e.pop[0])}${e.pop[1] ? (e.pop[1] < 2023 ? ` (dated ${e.pop[1]})` : ` (${e.pop[1]})`) : ""}`, asOf: e.pop[1] }
+        : null;
     case "area":
       return e.area ? { v: e.area, text: `${fmt(e.area)} km² (${fmt(e.area / 2.58999)} sq mi)`, asOf: null } : null;
     case "height": {

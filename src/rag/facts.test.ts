@@ -58,12 +58,12 @@ describe("FACTS: the trigger stays narrow", () => {
   });
   it("entities: longest name first, inner words never resolve twice; lone words must be capitalized", () => {
     expect(factEntities("When was the Berlin Wall built?").map((e) => e.n)).toEqual(["Berlin Wall"]);
-    expect(factEntities("what is the population of iceland?")).toEqual([]);
+    expect(factEntities("what is the population of turkey?")).toEqual([]); // r3: risk-list word, lowercase never resolves
     expect(factEntities("Which is longer, the Nile or the Amazon River?").length).toBeGreaterThanOrEqual(1);
   });
   it("comparison needs two entities with the value; a 'which' question gets the verdict without yes/no", () => {
     expect(text("Which has more people, Brazil or Russia?")).toMatch(/^Brazil has more people than Russia/);
-    expect(factsAnswer("Is Iceland bigger than Brazil?")).toBeNull(); // "bigger" alone names no property
+    expect(text("Is Iceland bigger than Brazil?")).toMatch(/^No\. Brazil is larger by area than Iceland/); // r3: "bigger than" → area
   });
   it("lookup is fast (warm)", () => {
     factsAnswer("How big is Iceland in square kilometres?");
@@ -81,7 +81,7 @@ describe("FACTS r2: data and trigger gates (DATA-REVIEW.md §4)", () => {
   });
   it("gate 2: population only when dated >= 2020", () => {
     expect(factsAnswer("What is the population of the Netherlands?")).toBeNull(); // latest statement 2013
-    expect(text("What is the population of Iceland?")).toMatch(/\(20(2\d)\)/);
+    expect(text("What is the population of Iceland?")).toMatch(/\((dated )?20(2\d)\)/);
   });
   it("gate 3: no former/unbuilt entities, no out-of-range values, no answer for a name with two entities", () => {
     expect(factsAnswer("How long is the Bian River?")).toBeNull();
@@ -99,5 +99,55 @@ describe("FACTS r2: data and trigger gates (DATA-REVIEW.md §4)", () => {
     expect(factsAnswer("How tall is Trump Tower?")).toBeNull();
     expect(factEntities("how deep is lake baikal?")).toEqual([]);
     expect(factEntities("How deep is Lake Baikal?").map((e) => e.n)).toEqual(["Lake Baikal"]);
+  });
+});
+
+describe("FACTS r3: trigger recall fixes (FACTS-RECALL.md)", () => {
+  it("fix 1: one-word country/capital names may be typed lowercase; risk words and multi-word names may not", () => {
+    expect(text("what is the population of canada")).toMatch(/^Canada \(.*\): population 40 million/);
+    expect(text("what is the official language of egypt")).toMatch(/Official language of Egypt: Arabic/);
+    expect(text("what continent is peru on")).toMatch(/^Peru is in South America/);
+    expect(factEntities("how big is paris").map((e) => e.n)).toEqual(["Paris"]);
+    for (const w of ["georgia", "turkey", "chad", "jordan", "china", "america"])
+      expect(factsAnswer(`what is the population of ${w}`)).toBeNull();
+    expect(factsAnswer("how tall is jordan")).toBeNull();
+    expect(factsAnswer("how long is the amazon river")).toBeNull(); // multi-word, lowercase
+    expect(factsAnswer("how tall is kilimanjaro")).toBeNull(); // a mountain, not a country or capital
+    expect(factsAnswer("what is the population of south sudan")).toBeNull(); // not Sudan
+    expect(factsAnswer("what is the population of mexico city")).toBeNull(); // not Mexico
+    expect(factsAnswer("what is the population of new mexico")).toBeNull();
+  });
+  it("fix 2: aliases China, UK/U.K./the UK/Britain, US/U.S./USA/America, the Amazon", () => {
+    expect(factEntities("What is the population of China?").map((e) => e.q)).toEqual(["Q148"]);
+    for (const q of ["What currency does the UK use?", "what currency does the uk use", "What is the capital of the U.K.?", "How big is Britain?"])
+      expect(factsAnswer(q)?.entities).toEqual(["Q145"]);
+    for (const q of ["What currency does the US use?", "How big is the U.S.?", "What is the population of the USA?", "How big is America?"])
+      expect(factsAnswer(q)?.entities).toEqual(["Q30"]);
+    expect(factsAnswer("what is the population of the us")).toBeNull(); // lowercase "us" is a pronoun
+    expect(text("Which is longer, the Nile or the Amazon?")).toMatch(/^Nile is longer than Amazon River/);
+    expect(factsAnswer("How big is Amazon?")).toBeNull(); // the company: only "the Amazon" is the river
+  });
+  it("fix 3: size of / how big / bigger, larger, smaller than / which is bigger → area", () => {
+    expect(text("what's the size of brazil")).toMatch(/^Brazil \(.*\): area 8,515,767 km²/);
+    expect(text("Which is bigger, Canada or the United States?")).toMatch(/^Canada is larger by area than United States: Canada 9,984,670 km² .* vs United States 9,826,675 km²/);
+    expect(text("Is Iceland smaller than Brazil?")).toMatch(/^Yes\. Brazil is larger by area than Iceland/);
+    expect(factTemplates("Which is larger, Peru or Chile?")).toEqual(["area"]);
+    expect(factTemplates("Is Brazil's population larger than Russia's?")).toEqual(["population"]); // a named property wins
+  });
+  it("fix 4: a name glued to an unknown capitalised word, or a compound property word, does not fire", () => {
+    expect(factsAnswer("How tall is Paris Hilton?")).toBeNull();
+    expect(factsAnswer("When was the Paris Agreement signed?")).toBeNull();
+    expect(factsAnswer("How tall is the London Eye?")).toBeNull();
+    expect(factsAnswer("How tall is Michael Jordan?")).toBeNull();
+    expect(factsAnswer("How big is South America?")).toBeNull();
+    expect(factsAnswer("How big is Lake Chad?")).toBeNull();
+    expect(factsAnswer("What is the area code for London?")).toBeNull();
+    expect(factTemplates("What is your area of expertise?")).toEqual([]);
+    expect(text("What Is The Population Of France?")).toMatch(/^France \(.*\): population/); // title case still fires
+    expect(text("How long is the Danube River?")).toMatch(/^Danube \(.*\): length 2,850 km/); // feature word of the same kind
+  });
+  it("fix 5: a population dated before 2023 prints (dated YEAR); 2023+ prints (YEAR)", () => {
+    expect(text("How many people live in Nigeria?")).toMatch(/population 211\.4 million \(dated 2021\)\./);
+    expect(text("What is the population of Canada?")).toMatch(/population 40 million \(2023\)\./);
   });
 });
