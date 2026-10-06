@@ -2130,3 +2130,19 @@ describe("answer(): SBt reviewed snakebite text (cut-3 final candidate)", () => 
     expect(result.text).toMatch(/Sources: WHO, questions and answers on snakebite envenoming \(2019\); CDC NIOSH, Venomous Snakes at Work; NHS, Snake bites; healthdirect Australia, Snake bites\./);
   });
 });
+
+describe("answer(): HFUFIX health follow-up keeps the health route", () => {
+  const hist = (...u: string[]) => ({ ...ctx, history: { turns: u.map((text) => ({ role: "user", text })) } });
+  it("'How do I prevent it?' after a heatstroke turn: health route, safety line, card from history, no model answer from memory", async () => {
+    f.retrieved = [];
+    const { events, result } = await collect("How do I prevent it?", undefined, hist("Tell me about heatstroke."));
+    expect(result.receipt.reasonCodes).toEqual(expect.arrayContaining(["grounding:health-follow-up", "grounding:health-follow-recovered-heatstroke", "grounding:health-no-source", "grounding:fa-card-heatstroke"]));
+    expect(f.generations).toHaveLength(0);
+    expect(events.find((e) => e.type === "done")).toMatchObject({ safety: true });
+  });
+  it("the same follow-up with no condition in the history is unchanged (no health route, no safety line)", async () => {
+    const { events, result } = await collect("How do I prevent it?", undefined, hist("Tell me about the Roman Empire."));
+    expect(result.receipt.reasonCodes.some((c) => c.startsWith("grounding:health-"))).toBe(false);
+    expect(events.find((e) => e.type === "done")).not.toMatchObject({ safety: true });
+  });
+});

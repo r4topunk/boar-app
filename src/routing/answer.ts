@@ -79,6 +79,7 @@ import { travelDistanceAnswer } from "./travelDistance";
 import { verdictGuard } from "./verdictGuard";
 import { arithmeticAnswer } from "./arithmetic";
 import { emergencyNumbersAnswer } from "./emergencyNumbers";
+import { recoverHealthFollowUp } from "./healthFollowUp";
 import { coHazardAnswer, isCoHazardQuestion } from "./coHazard";
 import { isSnakebiteFirstAid, snakebiteFirstAidCard as cut2SnakebiteCard } from "./firstAidCards";
 import { DETECTOR_FLOOR } from "./emergencyHead";
@@ -373,7 +374,9 @@ export function createAnswerer(deps: AnswerDeps) {
     let signalStop: () => void = () => {};
     const stopSignal = new Promise<"stopped">((r) => (signalStop = () => r("stopped")));
     // Health, first aid or a disaster: the chat shows the emergency-services line (one classifier: this one).
-    const safety = isSafetyQuery(req.query) || isCoHazardQuestion(req.query);
+    // HFUFIX: a follow-up whose condition the history names ("how do I prevent it?") is routed like the standalone question.
+    const recoveredCondition = recoverHealthFollowUp(req.query, ctx.history?.turns);
+    const safety = isSafetyQuery(req.query) || isCoHazardQuestion(req.query) || !!recoveredCondition;
     /** Whether the chat was already told that no strong source backs this answer. */
     let weakSourcesSent = false;
     const emit = (e: AnswerEvent) => {
@@ -717,7 +720,7 @@ export function createAnswerer(deps: AnswerDeps) {
           : detectGeoIntent(req.query);
       // health13 (blind hand read): "choking at a restaurant" got "the places pack is not installed". The places pack is
       // food/venue search only, so a health message never takes this path.
-      const healthNow = learned ? learned.fire || (learned.p >= DETECTOR_FLOOR && isHealthQuestion(req.query)) : isHealthQuestion(req.query);
+      const healthNow = (learned ? learned.fire || (learned.p >= DETECTOR_FLOOR && isHealthQuestion(req.query)) : isHealthQuestion(req.query)) || !!recoveredCondition;
       if (geoIntent && !healthNow && !isCardEmergency(req.query)) return runGeo(geoIntent as GeoIntent, t0, markVisible, () => firstVisibleAt);
       if (geoIntent) detectorCodes.push("places:skipped-health");
 
@@ -789,7 +792,7 @@ export function createAnswerer(deps: AnswerDeps) {
         else {
           const v = routeGateVerdict(probs);
           // A health question always searches: the gate may only skip a search where a wrong skip is harmless.
-          const decision = v.decision === "answer" && isHealthQuestion(req.query) ? "search" : v.decision;
+          const decision = v.decision === "answer" && (isHealthQuestion(req.query) || !!recoveredCondition) ? "search" : v.decision;
           taskType = gatedTaskType(ruleTaskType, decision);
           gateCodes.push(`route-gate:${decision}`, `route-gate:score-${v.score === null ? "none" : v.score.toFixed(3)}`);
           if (decision !== v.decision) gateCodes.push("route-gate:health-guard");
@@ -816,7 +819,7 @@ export function createAnswerer(deps: AnswerDeps) {
         }
       }
       // Health never goes through multi-pass Deep Research: it would answer from memory past the grounding guard.
-      const healthFollowUp = isHealthFollowUp(req.query, userTurns);
+      const healthFollowUp = isHealthFollowUp(req.query, userTurns) || !!recoveredCondition;
       // health11: the learned detector replaces the broad regex (15/57 hard-negative fires on Sonar's dev). The broad
       // regex still counts with weak detector evidence (DETECTOR_FLOOR), and the precise lexical parts stay: card-condition
       // triggers and the health follow-up.
@@ -825,6 +828,7 @@ export function createAnswerer(deps: AnswerDeps) {
       const health = lexicalHealth || healthFollowUp || cardEmergency;
       if (cardEmergency) reasonCodes.push("grounding:health-card-condition");
       if (healthFollowUp) reasonCodes.push("grounding:health-follow-up");
+      if (recoveredCondition) reasonCodes.push(`grounding:health-follow-recovered-${recoveredCondition}`);
       const gen =
         health && plan.generation?.mode === "multipass"
           ? { ...plan.generation, mode: "single" as const, retrieveK: Math.max(plan.generation.retrieveK, 6) }
