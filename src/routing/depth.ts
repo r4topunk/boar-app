@@ -102,6 +102,11 @@ export function quickBudget(taskType: TaskType): { retrieveK: number; contextTok
 export const DEEP_RETRIEVE_K = 6;
 export const DEEP_CONTEXT_TOKENS = 400;
 export const DEEP_MAX_TOKENS = 200;
+/**
+ * SPEEDPACK: cap on the fast tier's (4B normal path) answer. Phone decode is 2-3 tok/s, and desktop answers
+ * are p50 ~56 words (<= 2/228 above ~120 tokens), so 96 tokens bounds the tail without a new instruction.
+ */
+export const FAST_MAX_TOKENS = 96;
 
 /**
  * Rule D6 (product roadmap v1.1): the automatic deep tier never picks a
@@ -256,7 +261,14 @@ export function planAnswer(i: DepthInput): AnswerPlan {
     };
     reasonCodes.push(`generate:no-deep-model-${generation.mode}-on-${i.fastModel.id}`);
   } else if (i.fastModel) {
-    generation = { tier: "fast", modelId: i.fastModel.id, mode: "single", ...quickBudget(i.taskType), thinking: true };
+    generation = {
+      tier: "fast",
+      modelId: i.fastModel.id,
+      mode: "single",
+      ...quickBudget(i.taskType),
+      maxTokens: FAST_MAX_TOKENS,
+      thinking: true,
+    };
     reasonCodes.push(`generate:user-model-${i.fastModel.id}`);
   } else {
     reasonCodes.push("generate:no-model");

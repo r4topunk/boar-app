@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DepthInput, DepthModel, deepAutoEligible, deepAutoIneligibility, measuredSpeeds, modelSpeedStats, planAnswer, resolveDeepModel, FAST_RETRIEVE_K, FAST_CONTEXT_TOKENS } from "./depth";
+import { DepthInput, DepthModel, deepAutoEligible, deepAutoIneligibility, measuredSpeeds, modelSpeedStats, planAnswer, resolveDeepModel, FAST_RETRIEVE_K, FAST_CONTEXT_TOKENS, FAST_MAX_TOKENS } from "./depth";
 
 const GB = 1024 ** 3;
 const qwen15: DepthModel = { id: "qwen1.5", label: "Qwen 1.5B", sizeBytes: 1 * GB, roles: ["fast"] };
@@ -26,6 +26,12 @@ describe("planAnswer respects the user's model", () => {
       expect(plan.generation?.modelId).toBe("lfm8");
       expect(plan.generation?.tier).toBe("fast");
     }
+  });
+
+  it("caps the fast tier's answer at 96 tokens, and leaves the deep tier's own cap alone (SPEEDPACK)", () => {
+    expect(FAST_MAX_TOKENS).toBe(96);
+    expect(planAnswer(base({ taskType: "lookup" })).generation?.maxTokens).toBe(96);
+    expect(planAnswer(base({ alwaysComplete: true, deepModel: qwen7 })).generation?.maxTokens).not.toBe(96);
   });
 
   it("reports no model instead of inventing one", () => {
