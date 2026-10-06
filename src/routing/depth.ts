@@ -261,13 +261,17 @@ export function planAnswer(i: DepthInput): AnswerPlan {
     };
     reasonCodes.push(`generate:no-deep-model-${generation.mode}-on-${i.fastModel.id}`);
   } else if (i.fastModel) {
+    // SPEEDPACK: the engine adds the thinking budget (256) to n_predict, so a cap only binds when the model
+    // does not think. The curated "fast" models (Qwen3-4B-Instruct-2507, Qwen2.5-1.5B) are non-thinking: they
+    // get the cap and no thinking budget (their prompts are unchanged); any other picked model keeps both as before.
+    const nonThinking = i.fastModel.roles.includes("fast");
     generation = {
       tier: "fast",
       modelId: i.fastModel.id,
       mode: "single",
       ...quickBudget(i.taskType),
-      maxTokens: FAST_MAX_TOKENS,
-      thinking: true,
+      ...(nonThinking ? { maxTokens: FAST_MAX_TOKENS } : {}),
+      thinking: !nonThinking,
     };
     reasonCodes.push(`generate:user-model-${i.fastModel.id}`);
   } else {

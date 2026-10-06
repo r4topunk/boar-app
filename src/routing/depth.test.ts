@@ -30,7 +30,10 @@ describe("planAnswer respects the user's model", () => {
 
   it("caps the fast tier's answer at 96 tokens, and leaves the deep tier's own cap alone (SPEEDPACK)", () => {
     expect(FAST_MAX_TOKENS).toBe(96);
-    expect(planAnswer(base({ taskType: "lookup" })).generation?.maxTokens).toBe(96);
+    expect(planAnswer(base({ taskType: "lookup" })).generation).toMatchObject({ maxTokens: 96, thinking: false });
+    // a picked model that is not a curated non-thinking one keeps its thinking budget and has no cap
+    expect(planAnswer(base({ fastModel: lfm8 })).generation).toMatchObject({ thinking: true });
+    expect(planAnswer(base({ fastModel: lfm8 })).generation?.maxTokens).toBeUndefined();
     expect(planAnswer(base({ alwaysComplete: true, deepModel: qwen7 })).generation?.maxTokens).not.toBe(96);
   });
 
