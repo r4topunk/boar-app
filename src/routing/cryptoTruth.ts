@@ -97,3 +97,66 @@ export function norecGuard(query: string, answer: string, passages: Array<{ titl
   const text = [norecLine(entity), ...kept].join("\n\n");
   return { entity, text, removed: asserting.filter(Boolean).length };
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// CRYPTOTRUTH rule (B), EIPABS: "What is EIP-4444?" is answered with the EIP's own card, the 4B bypassed.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The question needs more than what the EIP's summary says: a calculation on its numbers, or another field of it. */
+const EIP_CARD_CUES =
+  /\b(?:calculat\w*|comput\w*|convert\w*|how\s+(?:much|many)|sum|total|multipl\w*|divid\w*|subtract\w*|percent\w*|ratio|average|minimum|maximum|who|whom|author\w*|when|date|year|implement\w*|code|deploy\w*|tutorial|step[- ]by[- ]step|how\s+(?:do|can|to|should)\s+i)\b/i;
+const EIP_ID = /\b(EIP|ERC|BIP|RFC)[-\s]?(\d{1,5})\b/gi;
+
+/** The one EIP/ERC a question names ("EIP-4444"), or null: none, several, a BIP/RFC, a calculation cue or a digit besides the number. */
+export function eipCardTarget(query: string): string | null {
+  const ids = [...new Set([...query.matchAll(EIP_ID)].map((m) => `${m[1].toUpperCase()}-${m[2]}`))];
+  if (ids.length !== 1 || !/^(?:EIP|ERC)-/.test(ids[0])) return null;
+  if (EIP_CARD_CUES.test(query)) return null;
+  if (/\d/.test(query.replace(EIP_ID, " "))) return null;
+  return ids[0];
+}
+
+export interface EipCard {
+  text: string;
+  /** The chunk the card's sentences come from: it is source [1]. */
+  source: { chunkId: string };
+}
+
+const SOURCE_PREFIX = /^Ethereum EIPs\/ERCs:\s*/;
+const titleId = (title: string) => title.match(/^(?:Ethereum EIPs\/ERCs:\s*)?((?:EIP|ERC)-\d{1,5})\b/)?.[1];
+
+/** Whole sentences of the first paragraph, as written: at most 3 and 480 characters, never a code line, a list or a table row. */
+function leadSentences(text: string): string {
+  const para = text.split(/\n\s*\n/)[0].split("\n").filter((l) => !/^\s*(?:[-*|]|\d+[.)]\s|```)/.test(l)).join(" ").replace(/\s+/g, " ").trim();
+  const sentences = para.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
+  const ok = sentences.filter((s) => !/`[^`]*(?:0x|\|\|)[^`]*`/.test(s) && s.length <= 300);
+  let out = "";
+  for (const s of ok.slice(0, 3)) {
+    if ((out + " " + s).trim().length > 480) break;
+    out = (out + " " + s).trim();
+  }
+  return out;
+}
+
+/**
+ * The card for `id` from the retrieved chunks of that EIP's page: its title, its status (the page's header chunk) and its
+ * abstract sentences verbatim ("Abstract: …" chunk), or, when the abstract is code or was not retrieved, the one-line
+ * description the page opens with. Null when the page's header is not among the chunks (no status, nothing to cite).
+ */
+export function eipCard(id: string, chunks: Array<{ chunkId: string; title: string; body: string }>): EipCard | null {
+  const own = chunks.filter((c) => titleId(c.title) === id);
+  const header = own.find((c) => /\bStatus:\s*\S/.test(c.body) && /\bType:\s*\S/.test(c.body));
+  if (!header) return null;
+  const status = header.body.match(/\bStatus:\s*([^\n]+?)\s*(?:\n|\s+Type:|$)/)?.[1]?.trim();
+  if (!status) return null;
+  const title = header.title.replace(SOURCE_PREFIX, "");
+  const abs = own.find((c) => /^Abstract\s*:/i.test(c.body));
+  let sentences = abs ? leadSentences(abs.body.replace(/^Abstract\s*:\s*/i, "")) : "";
+  let from = abs;
+  if (!sentences) {
+    sentences = header.body.slice(0, header.body.search(/\bStatus:\s*\S/)).trim().replace(/\s+/g, " ");
+    from = header;
+  }
+  if (!sentences || !from) return null;
+  return { text: `${title}\nStatus: ${status}\n\n${sentences} [1]`, source: { chunkId: from.chunkId } };
+}

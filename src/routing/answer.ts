@@ -77,7 +77,7 @@ import { attributeCitations, checkCitations } from "./citations";
 import { calculate } from "./calculators";
 import { travelDistanceAnswer } from "./travelDistance";
 import { verdictGuard } from "./verdictGuard";
-import { norecGuard } from "./cryptoTruth";
+import { eipCard, eipCardTarget, norecGuard } from "./cryptoTruth";
 import { arithmeticAnswer } from "./arithmetic";
 import { emergencyNumbersAnswer } from "./emergencyNumbers";
 import { coHazardAnswer, isCoHazardQuestion } from "./coHazard";
@@ -1002,9 +1002,35 @@ export function createAnswerer(deps: AnswerDeps) {
       );
       // Passages without content (an EIP's metadata header, a hex example, a copyright notice) never reach
       // the prompt (Sextant cry-012), and so are never pinned.
+      const retrievedAll = raw;
       const substantive = raw.filter(isSubstantive);
       if (substantive.length < raw.length) reasonCodes.push(`context:no-content-dropped-${raw.length - substantive.length}`);
       raw = substantive;
+      // CRYPTOTRUTH (B), EIPABS: a question that names one EIP/ERC, with that page's header and abstract in the library, is
+      // answered with the page's own card (title, status, abstract sentences verbatim, cited); the model is bypassed. A
+      // calculation or another field of the EIP (who, when, how many): no card, the normal path. EN, not a deeper answer.
+      const eipId = !health && !pt && !isSpanishQuestion(req.query) && plan.retrieve && gen?.mode !== "multipass" && !req.reuseSources && req.tier !== "deep" ? eipCardTarget(req.query) : null;
+      if (eipId) {
+        let pool = retrievedAll;
+        if (!pool.some((c) => titleHasIdentifier(c.title, [eipId]) && /^Abstract\s*:/i.test(c.body))) {
+          // The retrieved passages of that page are often a later section: one more look for its abstract.
+          const more = await deps.retrieve(`${eipId} abstract`, 4).catch(() => [] as RetrievedChunk[]);
+          pool = [...pool, ...more.filter((c) => !pool.some((p) => p.chunkId === c.chunkId))];
+        }
+        const card = eipCard(eipId, pool);
+        if (card) {
+          const src = pool.find((c) => c.chunkId === card.source.chunkId);
+          if (src) {
+            reasonCodes.push("truth:eip-card");
+            markVisible();
+            emit({ type: "sources", answerId, tier: "instant", sources: [src] });
+            emit({ type: "token", answerId, tier: "instant", text: card.text });
+            citedOverride = [1];
+            return finish("instant", "success", card.text, [src], receipt({ modelId: "extractive", modelLabel: "Source excerpt", retrievalMs }));
+          }
+        }
+        reasonCodes.push("truth:eip-card-none");
+      }
       // A retrieved page of an identifier the question names always gets a place, first (Boar, dddd8a8).
       const pinned = new Set(ids.length ? raw.filter((c) => titleHasIdentifier(c.title, ids)).map((c) => c.chunkId) : []);
       if (pinned.size) reasonCodes.push(`context:pinned-${pinned.size}`);

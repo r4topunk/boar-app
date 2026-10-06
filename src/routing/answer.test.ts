@@ -2130,6 +2130,46 @@ describe("answer(): CRYPTOTRUTH rule A, NOREC (cut 6 dev)", () => {
   });
 });
 
+describe("answer(): CRYPTOTRUTH rule B, EIPABS (cut 6 dev)", () => {
+  const T = "Ethereum EIPs/ERCs: EIP-4444: Bound Historical Data in Execution Clients";
+  const H = chunk("h", T, "Prune history older than the consensus-layer block retention window\nStatus: Draft\nType: Standards Track (Networking)\nCreated: 2021-11-02");
+  const A = chunk("a", T, "Abstract: Clients must stop serving historical headers, bodies, and receipts older than 33,024 epochs on the p2p layer.");
+  const CARD = "EIP-4444: Bound Historical Data in Execution Clients\nStatus: Draft\n\nClients must stop serving historical headers, bodies, and receipts older than 33,024 epochs on the p2p layer. [1]";
+  it("an EIP question with the page's header and abstract: the card, no model call, source [1] cited", async () => {
+    f.installed = [lfm];
+    f.activeId = "lfm8";
+    f.retrieved = [H, A];
+    const { events, result } = await collect("What is EIP-4444?");
+    expect(f.generations).toHaveLength(0);
+    expect(result.text).toBe(CARD);
+    expect(result.cited).toEqual([1]);
+    expect(result.receipt.reasonCodes).toContain("truth:eip-card");
+    expect(result.receipt.modelId).toBe("extractive");
+    expect(events.filter((e) => e.type === "warning")).toEqual([]);
+  });
+  it("the abstract is fetched by a second look when the first retrieval had another section", async () => {
+    f.installed = [lfm];
+    f.activeId = "lfm8";
+    const calls: string[] = [];
+    f.deps.retrieve = async (q: string) => (calls.push(q), calls.length === 1 ? [H] : [A]);
+    const { result } = await collect("What is EIP-4444?");
+    expect(calls).toEqual(["What is EIP-4444?", "EIP-4444 abstract"]);
+    expect(result.text).toBe(CARD);
+  });
+  it("a calculation cue, PT, a missing page or a deeper answer: the normal path (the model answers)", async () => {
+    f.installed = [lfm];
+    f.activeId = "lfm8";
+    f.retrieved = [H, A];
+    expect((await collect("How much disk does EIP-4444 save?")).result.receipt.reasonCodes).not.toContain("truth:eip-card");
+    expect((await collect("O que é a EIP-4444?")).result.receipt.reasonCodes).not.toContain("truth:eip-card");
+    f.retrieved = [];
+    const none = await collect("What is EIP-99999?");
+    expect(none.result.receipt.reasonCodes).not.toContain("truth:eip-card");
+    expect(none.result.receipt.reasonCodes).toContain("truth:eip-card-none");
+    expect(f.generations.length).toBeGreaterThan(0);
+  });
+});
+
 describe("answer(): arithmetic tools + detector numeric guard (AR, cut 3 dev)", () => {
   const Q = "My phone generates 10 tokens per second and processes the prompt at 30 tokens per second. With 1,300 tokens of sources and a 400-token answer, how long until the answer is finished?";
   it("the learned detector fired on a word problem: the calculator answers, no model, no health line", async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { norecGuard, norecLine, passagesMention, questionEntities } from "./cryptoTruth";
+import { eipCard, eipCardTarget, norecGuard, norecLine, passagesMention, questionEntities } from "./cryptoTruth";
 
 // The answers below are the 4B's own (v0.1 EN dev traces, cut 4), byte for byte.
 const DACC_ANSWER =
@@ -56,5 +56,55 @@ describe("norecGuard (CRYPTOTRUTH rule A)", () => {
   });
   it("an answer with no sentence break and no assertion is untouched", () => {
     expect(norecGuard("What is d/acc?", "", [])).toBeNull();
+  });
+});
+
+// Pack text of EIP-4444 (shared-data/crypto/boar-crypto.sqlite), chunk bodies as the engine returns them.
+const T4444 = "Ethereum EIPs/ERCs: EIP-4444: Bound Historical Data in Execution Clients";
+const H4444 = { chunkId: "pack:crypto:8873", title: T4444, body: "Prune history older than the consensus-layer block retention window\nStatus: Draft\nType: Standards Track (Networking)\nCreated: 2021-11-02" };
+const A4444 = { chunkId: "pack:crypto:8874", title: T4444, body: "Abstract: Clients must stop serving historical headers, bodies, and receipts older than 33,024 epochs on the p2p layer. Clients may locally prune this historical data." };
+const T7805 = "Ethereum EIPs/ERCs: EIP-7805: Fork-choice enforced Inclusion Lists (FOCIL)";
+const H7805 = { chunkId: "pack:crypto:19577", title: T7805, body: "Allow a committee of validators to force-include a set of transactions in every block\nStatus: Draft\nType: Standards Track (Core)\nCreated: 2024-11-01" };
+const M7805 = { chunkId: "pack:crypto:19581", title: T7805, body: "Motivation > Roles And Participants: This section outlines the workflow of FOCIL." };
+
+describe("eipCardTarget (CRYPTOTRUTH rule B)", () => {
+  it("one EIP/ERC number, no calculation cue: the id", () => {
+    expect(eipCardTarget("What is EIP-4444?")).toBe("EIP-4444");
+    expect(eipCardTarget("What is FOCIL (EIP-7805) and what problem does it solve?")).toBe("EIP-7805");
+    expect(eipCardTarget("Explain erc 4337.")).toBe("ERC-4337");
+  });
+  it("a calculation, a quantity, another field, two numbers, a BIP or a digit besides the number: null", () => {
+    expect(eipCardTarget("I want to stake 10,000 ETH. How many validators did I need before EIP-7251, and what is the minimum after it?")).toBeNull();
+    expect(eipCardTarget("What does EIP-4444 history expiry change for node operators, and how much disk does it save?")).toBeNull();
+    expect(eipCardTarget("Who wrote EIP-1559?")).toBeNull();
+    expect(eipCardTarget("What is the difference between EIP-1559 and EIP-4844?")).toBeNull();
+    expect(eipCardTarget("What is BIP-32?")).toBeNull();
+    expect(eipCardTarget("What does EIP-155 change in 2016?")).toBeNull();
+    expect(eipCardTarget("What is d/acc?")).toBeNull();
+  });
+});
+
+describe("eipCard", () => {
+  it("title, status and the abstract sentences verbatim, cited to the abstract chunk", () => {
+    const c = eipCard("EIP-4444", [H4444, A4444]);
+    expect(c?.text).toBe(
+      "EIP-4444: Bound Historical Data in Execution Clients\nStatus: Draft\n\nClients must stop serving historical headers, bodies, and receipts older than 33,024 epochs on the p2p layer. Clients may locally prune this historical data. [1]"
+    );
+    expect(c?.source.chunkId).toBe("pack:crypto:8874");
+  });
+  it("no abstract chunk: the page's own one-line description, cited to the header chunk", () => {
+    const c = eipCard("EIP-7805", [H7805, M7805]);
+    expect(c?.text).toBe("EIP-7805: Fork-choice enforced Inclusion Lists (FOCIL)\nStatus: Draft\n\nAllow a committee of validators to force-include a set of transactions in every block [1]");
+    expect(c?.source.chunkId).toBe("pack:crypto:19577");
+  });
+  it("an abstract that is code falls back to the description; only the asked number's page counts; no header, no card", () => {
+    const code = { chunkId: "x1", title: T4444, body: "Abstract: We introduce a new type, with the format `0x02 || rlp([chain_id, nonce])`." };
+    expect(eipCard("EIP-4444", [H4444, code])?.source.chunkId).toBe("pack:crypto:8873");
+    expect(eipCard("EIP-4444", [H7805, M7805])).toBeNull();
+    expect(eipCard("EIP-4444", [A4444])).toBeNull();
+  });
+  it("list lines and a table are never abstract sentences", () => {
+    const a = { chunkId: "x2", title: T4444, body: "Abstract: Prune old data.\n- one\n- two" };
+    expect(eipCard("EIP-4444", [H4444, a])?.text).toContain("\n\nPrune old data. [1]");
   });
 });
