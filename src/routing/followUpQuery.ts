@@ -1,0 +1,58 @@
+/**
+ * FOLLOWQ-G: history-aware search query for follow-ups only.
+ * Rule copied from rnd/research/coordinator/arms/followq/tools/mkreq.py (FOLLOWQ cb314c6), no retuning.
+ * A message is a follow-up when it has an earlier user turn, names no entity, and contains a pronoun/deictic or an ellipsis opener.
+ * Then the search query is "<previous user turn> <message>" (Q1); otherwise the message itself, unchanged.
+ * Entity: a capitalised word after position 0, an ALL-CAPS word (>= 2 letters), or a digit-bearing / hyphenated identifier (not in STOP).
+ */
+export interface FollowUpTurn {
+  role: string;
+  text: string;
+}
+
+const STOP = new Set(
+  `about above after again also another because before being between could does doing during each either else enough every from further had has have having here hers
+into just like more most much must myself need never none only other ours over same shall should since some such tell than that their theirs them then there these they this those
+through under until upon very want what when where which while whom whose will with would your yours explain explains please thanks thank mean means know tell give show make
+people thing things something anything everything might maybe really actually still around first second last long short quick quickly best good great better often usually
+sobre antes depois ainda tambem também porque quando onde quem qual quais quanto quanta quantos quantas como esse essa esses essas isso isto aquele aquela aquilo desse dessa disso nesse nessa
+pelo pela pelos pelas entre ate até para pois pode podem posso fazer faço fala falar fale explica explique favor obrigado obrigada valeu agora sempre nunca muito muita muitos muitas
+todo toda todos todas outro outra outros outras mesmo mesma coisa coisas alguma algum alguns algumas nenhum nenhuma melhor melhores maior menor primeiro primeira ultimo última
+cuando donde quien quién cual cuál cuales cuanto cuánto cuantos como cómo ellos ellas esto estos estas esos esas aquel aquella sobre antes despues después todavia todavía porque
+puede pueden puedo hacer hago habla hablar explica explícame favor gracias ahora siempre nunca mucho mucha muchos muchas todo toda todos todas otro otra otros otras mismo misma cosa cosas
+algun algún alguna algunos algunas ningun ningún ninguna mejor mejores mayor menor primero primera ultimo último
+dónde cuántos cuántas cuánto cuánta tiene tienen háblame hablame recomiéndame recomiendame tradúcelo`.split(/\s+/)
+);
+const PRON_EN = "it|its|they|them|their|theirs|that|this|those|these|there|he|him|his|she|her|hers|ones?|else|same|such|former|latter";
+const PRON_PT = "ele|ela|eles|elas|dele|dela|deles|delas|nele|nela|isso|isto|esse|essa|esses|essas|desse|dessa|disso|nisso|aquilo|aquele|aquela|lá|aí|ali|mesmo|outro|outra|outros|outras|disso|daí";
+const PRON_ES = "él|ella|ellos|ellas|eso|esto|ese|esa|esos|esas|allí|allá|ahí|le|les|otra|otro|otros|otras|parecida|parecido|mismo|misma";
+const OPENERS =
+  "(?:¿|¡)?(?:e|and|y|but|mas|pero|then|so|also|ok(?:ay)?)(?![\\p{L}\\p{N}_])|(?:what|how) about(?![\\p{L}\\p{N}_])|e se(?![\\p{L}\\p{N}_])|y si(?![\\p{L}\\p{N}_])|and what(?![\\p{L}\\p{N}_])|e quanto(?![\\p{L}\\p{N}_])|e como(?![\\p{L}\\p{N}_])|e onde(?![\\p{L}\\p{N}_])|e quando(?![\\p{L}\\p{N}_])|e por que(?![\\p{L}\\p{N}_])|e o que(?![\\p{L}\\p{N}_])|e qual(?![\\p{L}\\p{N}_])|y cómo(?![\\p{L}\\p{N}_])|y dónde(?![\\p{L}\\p{N}_])|y cuánto(?![\\p{L}\\p{N}_])";
+const PRON = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${PRON_EN}|${PRON_PT}|${PRON_ES})(?![\\p{L}\\p{N}_])`, "iu");
+const OPEN = new RegExp(`^\\s*(?:${OPENERS})`, "iu");
+const WORD = /[\p{L}\p{N}_][\p{L}\p{N}_\-.']*/gu;
+
+function entities(t: string): string[] {
+  const out: string[] = [];
+  (t.match(WORD) ?? []).forEach((raw, i) => {
+    const w = raw.replace(/^[.']+|[.']+$/g, "");
+    if (!w) return;
+    const upperInitial = /^\p{Lu}/u.test(w) && i > 0;
+    const allCaps = [...w].length >= 2 && /^\p{L}+$/u.test(w) && w === w.toUpperCase() && w !== w.toLowerCase();
+    if ((upperInitial || allCaps || /\p{Nd}/u.test(w) || /[\p{L}\p{N}_]-[\p{L}\p{N}_]/u.test(w)) && [...w].length > 1 && !STOP.has(w.toLowerCase())) out.push(w);
+  });
+  return out;
+}
+
+export function isFollowUp(query: string, turns: readonly FollowUpTurn[] | undefined | null): boolean {
+  if (!(turns ?? []).some((t) => t.role === "user")) return false;
+  if (entities(query).length) return false;
+  return PRON.test(query) || OPEN.test(query);
+}
+
+/** The query to search with: previous user turn + the message for a flagged follow-up, else the message unchanged. */
+export function followUpQuery(query: string, turns: readonly FollowUpTurn[] | undefined | null): string {
+  if (!isFollowUp(query, turns)) return query;
+  const prev = [...(turns ?? [])].reverse().find((t) => t.role === "user");
+  return prev ? `${prev.text} ${query}` : query;
+}

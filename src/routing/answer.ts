@@ -11,6 +11,7 @@
  * a double send can never run two completions on one context.
  */
 import { classifyTask } from "./classify";
+import { followUpQuery } from "./followUpQuery";
 import { gatedTaskType, routeGateSkip, routeGateMessages, routeGateVerdict, ROUTE_GATE_CONFIG, ROUTE_GATE_MODEL_IDS, ROUTE_GATE_N_PROBS, type GateMessage, type TokenProb } from "./routeGate";
 import {
   compressContext,
@@ -921,45 +922,49 @@ export function createAnswerer(deps: AnswerDeps) {
       }
 
       // 1. Sources. A Portuguese question searches the (English) packs with English words when it has known terms.
+      // FOLLOWQ-G: a follow-up the rule flags (pronoun/ellipsis, no named entity) searches with the previous user turn + the message.
+      const sq = followUpQuery(req.query, ctx.history?.turns);
+      if (sq !== req.query) reasonCodes.push("retrieve:followup-query");
       const pt = isPortugueseQuestion(req.query);
+      const ptS = sq === req.query ? pt : isPortugueseQuestion(sq);
       // "Today in history": a question about the device's date ("September 27"); a source must name it (Boar R3).
-      const history = isTodayInHistory(req.query) ? historyDate(deps.today?.() ?? new Date()) : null;
+      const history = isTodayInHistory(sq) ? historyDate(deps.today?.() ?? new Date()) : null;
       if (history) reasonCodes.push("grounding:today-in-history");
       const english = history
         ? history.search
-        : pt
-          ? englishSearchTerms(req.query)
-          : (learned ? health : isHealthQuestion(req.query)) // without the detector: unchanged
-            ? canonicalHealthTerms(req.query)
+        : ptS
+          ? englishSearchTerms(sq)
+          : (learned ? health : isHealthQuestion(sq)) // without the detector: unchanged
+            ? canonicalHealthTerms(sq)
             : null;
       if (english && !history) reasonCodes.push("retrieve:pt-en-terms");
       // Any other PT question: the English names it mentions, from the lexicon (PT-1, "estacoes do ano" -> Season).
-      const names = pt && !english ? (deps.englishNames ?? defaultEnglishNames)(req.query) : [];
+      const names = ptS && !english ? (deps.englishNames ?? defaultEnglishNames)(sq) : [];
       if (names.length) reasonCodes.push("match:pt-en-names");
       /** What the sources are matched against: the English words for a translated PT question. */
       // Identifiers the question names ("EIP-7251") stay in what sources are matched against (Sextant dddd8a8:
       // with names ["Ethereum"] only, the EIP page lost to the Ethereum articles).
-      const ids = identifiersIn(req.query);
+      const ids = identifiersIn(sq);
       // And the acronyms it writes as they are ("ML-KEM", "SLH-DSA", "MEV"): with names ["Algorithm"] alone the
       // ML-KEM page lost to "Jump flooding algorithm" in compression (Sextant cry-018-pt, gate bc7db6d).
-      const acronyms = [...new Set(req.query.match(/\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b|\b[A-Z]{2,}[0-9]*\b/g) ?? [])];
-      const matchQuery = english ?? (names.length ? [...names, ...ids, ...acronyms].join(" ") : req.query);
+      const acronyms = [...new Set(sq.match(/\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\b|\b[A-Z]{2,}[0-9]*\b/g) ?? [])];
+      const matchQuery = english ?? (names.length ? [...names, ...ids, ...acronyms].join(" ") : sq);
       // Lexicon names are article titles: a source must be titled by one ("Season", not "Hurricane Season ...").
       // Sonar exp-30: a translated PT question's English terms can be crypto words too ("queimadura… crianças" ->
       // "burn child" matched ERC-7401/7891, which burn child tokens). Crypto-pack sources need a crypto cue in the question.
-      const cryptoBlocked = (c: RetrievedChunk) => !!english && !history && CRYPTO_SOURCE.test(c.source ?? "") && !CRYPTO_CUE.test(req.query);
+      const cryptoBlocked = (c: RetrievedChunk) => !!english && !history && CRYPTO_SOURCE.test(c.source ?? "") && !CRYPTO_CUE.test(sq);
       const onSubject = (c: RetrievedChunk) =>
         cryptoBlocked(c) ? false : history
           ? history.isDateArticle(c.title)
           : names.length
             ? // Or the question's own words: identifiers and English terms a PT question uses as written
               // ("EIP-1559", "proof of stake"); with weak names (["Ethereum"]) the EIP sources were dropped.
-              namedByLexicon(names, c) || onTopic(req.query, c)
+              namedByLexicon(names, c) || onTopic(sq, c)
             : onTopic(matchQuery, c);
       // The packs lift an article's Treatment/Management section only when the query asks what to
       // do (Bramble b03c959); the article name alone ("snakebite") brought back "Signs and symptoms".
       // Lexicon names aren't searched here: retrieve() already adds them to a PT question's search.
-      const searchQuery = english ? (ACTION_INTENT.test(req.query) ? `${english} what to do` : english) : req.query;
+      const searchQuery = english ? (ACTION_INTENT.test(sq) ? `${english} what to do` : english) : sq;
       let raw: RetrievedChunk[] = req.reuseSources ?? [];
       /** Multi-pass only: the cited sources as retrieved (ResearchResult.fullCitations), for the citation checks. */
       let fullCited: RetrievedChunk[] = [];

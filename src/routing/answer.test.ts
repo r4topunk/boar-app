@@ -264,6 +264,20 @@ describe("answer(): grounding guard (Prism Q-1, E-1)", () => {
     expect(f.generations[0].staticSystem).toBeUndefined();
   });
 
+  it("FOLLOWQ-G: a flagged follow-up searches with the previous user turn + the message; a single-turn or named question does not", async () => {
+    const seen: string[] = [];
+    f.retrieved = [CANBERRA];
+    f.deps.retrieve = async (q: string) => {
+      seen.push(q);
+      return f.retrieved;
+    };
+    const hist = { turns: [{ role: "user" as const, text: "What is the capital of Australia?" }, { role: "assistant" as const, text: "Canberra [1]." }], summary: null };
+    await collect("how many people live there?", undefined, { ...ctx, history: hist });
+    await collect("how many people live there?");
+    await collect("and what about Sydney?", undefined, { ...ctx, history: hist });
+    expect(seen).toEqual(["What is the capital of Australia? how many people live there?", "how many people live there?", "and what about Sydney?"]);
+  });
+
   it("drops an off-topic source when an on-topic one exists", async () => {
     f.retrieved = [DEAN_LEE, CANBERRA];
     const { events } = await collect("Why was Canberra chosen as the capital of Australia?");
