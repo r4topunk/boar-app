@@ -72,6 +72,16 @@ describe("WikiPack", () => {
     expect(named.every((n) => n.share < 0.5)).toBe(true);
   });
 
+  it("NAMEDSLOT: a side-named article gets one lead passage after the first hit, never first", async () => {
+    const q = "Which financial crisis and debt problems led to the revolution, not the Black Sea trade?";
+    const hits = await pack.search(q, { k: 4 });
+    expect(hits[0].title).not.toBe("Black Sea");
+    const sea = hits.filter((h) => h.title === "Black Sea");
+    expect(sea.length).toBe(1);
+    expect(sea[0].lead).toBe(true);
+    expect(hits.indexOf(sea[0])).toBe(1);
+  });
+
   it("covers both sides of a comparison", async () => {
     const hits = await pack.search("Compare the French Revolution and the Industrial Revolution.", { k: 4 });
     expect(hits.slice(0, 4).map((h) => h.title).sort()).toEqual(["French Revolution", "French Revolution", "Industrial Revolution", "Industrial Revolution"]);

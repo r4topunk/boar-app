@@ -824,7 +824,12 @@ export class WikiPack {
     const { k = 6, titles = [], expand, minHits = 2, queryVec } = opts;
     const stems = await this.stems(query);
     // Only a name that carries enough of the question goes first; side mentions compete in BM25.
-    const ids = (await this.titlesInQuestion(query, stems)).filter((t) => t.share >= this.tuning.namedMinShare).map((t) => t.id);
+    const named = await this.titlesInQuestion(query, stems);
+    const ids = named.filter((t) => t.share >= this.tuning.namedMinShare).map((t) => t.id);
+    // NAMEDSLOT: a name below the share bar still gets ONE passage, its lead, after the first hit (never first): the
+    // generic words of "Kenya: its location, capital, official languages…" otherwise pick other countries' guides
+    // over Kenya's, and "How big is Iceland in square kilometres?" South/North Iceland over Iceland. At most two.
+    const sideIds = named.filter((t) => t.share < this.tuning.namedMinShare && !ids.includes(t.id)).map((t) => t.id).slice(0, 2);
     for (const t of titles) {
       const id = await this.resolveTitle(t);
       if (id !== null && !ids.includes(id)) ids.push(id);
@@ -914,6 +919,22 @@ export class WikiPack {
           lay++;
         }
       }
+    }
+    if (sideIds.length && hits.length) {
+      // NAMEDSLOT (see sideIds): the lead of each side-named article, right after the first hit, past the limit.
+      const side: PackHit[] = [];
+      for (const id of sideIds) {
+        if (hits.some((h) => h.articleId === id)) continue;
+        const lead = (await this.articlePassages(id, stems, 0, action, false))[0];
+        if (!lead || seen.has(lead.chunkId) || hits.some((x) => nearDuplicate(x.text, lead.text))) continue;
+        // A travel guide is no side source for a question the encyclopedia already answers ("Darwin" in "When did
+        // Darwin publish…" is Charles Darwin, not the city); with no encyclopedia hit it is the only account of the place.
+        if (lead.source === "enwikivoyage" && !isTravelQuestion(query) && hits.some((x) => x.source === "enwiki")) continue;
+        side.push({ ...lead, via: "bm25", score: hits[0].score });
+        seen.add(lead.chunkId);
+      }
+      hits.splice(Math.min(1, hits.length), 0, ...side);
+      lay += side.length;
     }
     if (hits.length < minHits && expand) {
       const extra = (await expand(query)).filter((t) => t.trim());
