@@ -2106,6 +2106,30 @@ describe("answer(): verdict guard (VG, cut 3 dev)", () => {
   });
 });
 
+describe("answer(): CRYPTOTRUTH rule A, NOREC (cut 6 dev)", () => {
+  it("'not a recognized term / may be a typo' about a name no passage mentions becomes the fixed honest line", async () => {
+    f.installed = [lfm];
+    f.activeId = "lfm8";
+    f.retrieved = [];
+    f.deps.engine.generate = async () =>
+      '"d/acc" is not a recognized or standard term in common usage. It may be a typo, abbreviation, or specific to a niche field.';
+    const { events, result } = await collect("What is d/acc?");
+    expect(result.receipt.reasonCodes).toContain("truth:norec");
+    expect(result.text).toBe("I couldn't find d/acc in the offline library, so I can't say what it is.");
+    expect((events.find((e) => e.type === "done") as any).finalText).toBe(result.text);
+  });
+  it("a passage that mentions the name keeps the model's answer; PT and non-denials are untouched", async () => {
+    f.installed = [lfm];
+    f.activeId = "lfm8";
+    f.retrieved = [chunk("dacc", "Defensive acceleration", "d/acc, or defensive acceleration, is a philosophy about building technology that favors defense.")];
+    f.deps.engine.generate = async () => "d/acc is not a widely documented term outside Ethereum circles [1].";
+    expect((await collect("What is d/acc?")).result.receipt.reasonCodes).not.toContain("truth:norec");
+    f.retrieved = [];
+    f.deps.engine.generate = async () => "d/acc is a philosophy of defensive acceleration.";
+    expect((await collect("What is d/acc?")).result.receipt.reasonCodes).not.toContain("truth:norec");
+  });
+});
+
 describe("answer(): arithmetic tools + detector numeric guard (AR, cut 3 dev)", () => {
   const Q = "My phone generates 10 tokens per second and processes the prompt at 30 tokens per second. With 1,300 tokens of sources and a 400-token answer, how long until the answer is finished?";
   it("the learned detector fired on a word problem: the calculator answers, no model, no health line", async () => {

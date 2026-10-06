@@ -77,6 +77,7 @@ import { attributeCitations, checkCitations } from "./citations";
 import { calculate } from "./calculators";
 import { travelDistanceAnswer } from "./travelDistance";
 import { verdictGuard } from "./verdictGuard";
+import { norecGuard } from "./cryptoTruth";
 import { arithmeticAnswer } from "./arithmetic";
 import { emergencyNumbersAnswer } from "./emergencyNumbers";
 import { coHazardAnswer, isCoHazardQuestion } from "./coHazard";
@@ -1515,6 +1516,18 @@ export function createAnswerer(deps: AnswerDeps) {
           // No source: the weak_sources warning already went out before generation.
           if (sources.length) emit({ type: "warning", answerId, code: "weak_sources", message: "No offline source covers this question." });
           text = `${uncitedPreface(pt)}\n\n${text.trim()}`;
+          finalText = text;
+        }
+      }
+
+      // CRYPTOTRUTH (A), NOREC: "X is not a recognized term / may be a typo" about a name the question uses and no kept
+      // passage mentions becomes the fixed "I couldn't find X in the offline library" line (after the preface step, so the
+      // app's own notice does not sit in front of it). EN model answers only; null leaves the answer as it is.
+      if (!health && !pt && !isSpanishQuestion(req.query) && gen.mode !== "multipass" && text.trim() && !stopRequested) {
+        const nr = norecGuard(req.query, text, sources.map((c) => fullOf(c)));
+        if (nr) {
+          reasonCodes.push("truth:norec");
+          text = nr.text;
           finalText = text;
         }
       }
