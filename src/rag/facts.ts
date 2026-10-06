@@ -7,6 +7,9 @@
  * lexicon below. One entity → the value with unit, "as of" year and a source line; two entities + a comparison word →
  * a computed verdict. Anything else (no entity, 0 or ≥ 2 templates, an unsupported slot, an entity without the value,
  * 3+ entities) → null and the normal path. English only; the caller keeps it off health/emergency messages.
+ * r2 (DATA-REVIEW.md §4): the table is gated at build time (no founding year for countries/cities, population only
+ * if dated ≥ 2020, no former/proposed/unbuilt entities or out-of-range values, nickname aliases removed); here a name
+ * must be typed capitalised word by word, and a name with two entities (or a known outside homonym) is not answered.
  */
 import table from "./facts.v1.json";
 import { titleCandidates } from "./wikiPack";
@@ -96,9 +99,25 @@ function entityIndex(): Map<string, FactEntity[]> {
   return index;
 }
 
+/** Words of a name that may stay lowercase when the name is typed ("Nobel Prize in Literature", "Lake of the Woods"). */
+const NAME_STOP = new Set(["the", "of", "and", "de", "del", "da", "do", "dos", "das", "du", "des", "la", "le", "les", "el", "in", "on", "at", "y", "e", "a", "an", "to", "for", "by", "von", "van", "der", "den", "di", "al"]);
+/** Every non-stopword of the name must be capitalised as typed (r2 gate 4: "white house", "the district" never resolve). */
+const typedAsName = (cand: string) =>
+  cand.split(/\s+/).every((w) => NAME_STOP.has(w.toLowerCase()) || /^[\p{Lu}\p{N}]/u.test(w) || /^\p{Ll}{1,2}['’]\p{Lu}/u.test(w));
+/** Names shared with a well-known place that is not in the table (the US state Georgia): never answered (r2 gate 3). */
+const HOMONYMS = new Set(["georgia"]);
+
+interface Resolved { ents: FactEntity[]; ambiguous: boolean }
+
 /** Entities the question names, in question order, longest n-gram first; a word inside a found name never counts again. */
 export function factEntities(query: string): FactEntity[] {
+  return resolve(query).ents;
+}
+
+/** As factEntities, plus whether any name resolved to two or more entities (r2 gate 3: then the question is not answered). */
+function resolve(query: string): Resolved {
   const idx = entityIndex();
+  let ambiguous = false;
   const opening = (query.match(/[\p{L}\p{N}]+/u)?.[0] ?? "").toLowerCase();
   const used: string[] = [];
   const found: Array<{ e: FactEntity; at: number }> = [];
@@ -110,18 +129,22 @@ export function factEntities(query: string): FactEntity[] {
     // A lone word must be written as a name (capitalized), and never be the sentence's opening word.
     if (single && (!/^\p{Lu}/u.test(cand) || lower === opening)) continue;
     if (cand.length <= 3 && cand !== cand.toUpperCase()) continue;
+    if (!typedAsName(cand)) continue;
     let list = idx.get(lower);
     if (!list && lower.startsWith("the ")) list = idx.get((lower = lower.slice(4)));
     if (!list) continue;
-    // Same name, several entities: the exact label wins; still ambiguous → the most populous; otherwise skip.
+    // Same name, several entities: the exact label wins; two same-label entities (Bandung city/regency) → ambiguous.
     const exact = list.filter((e) => e.n.toLowerCase() === lower);
     const pool = exact.length ? exact : list;
-    const pick = pool.length === 1 ? pool[0] : [...pool].sort((x, y) => (y.pop?.[0] ?? -1) - (x.pop?.[0] ?? -1))[0];
-    if (pool.length > 1 && !pick.pop) continue;
     used.push(lower);
+    if (pool.length > 1 || HOMONYMS.has(lower)) {
+      ambiguous = true;
+      continue;
+    }
+    const pick = pool[0];
     if (!found.some((f) => f.e === pick)) found.push({ e: pick, at: low.indexOf(lower) });
   }
-  return found.sort((x, y) => x.at - y.at).map((f) => f.e);
+  return { ents: found.sort((x, y) => x.at - y.at).map((f) => f.e), ambiguous };
 }
 
 /** The templates whose wording the question uses. */
@@ -133,7 +156,8 @@ export function factTemplates(query: string): FactTemplate[] {
 const fmt = (n: number, d = 0) => n.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: 0 });
 const year = (s?: string) => (s ? Number(s.slice(0, 4)) : null);
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const date = (s: string) => (s.length >= 10 ? `${Number(s.slice(8, 10))} ${MONTHS[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)}` : s.slice(0, 4));
+// Years < 1000 print without a leading zero ("476", not "0476").
+const date = (s: string) => (s.length >= 10 ? `${Number(s.slice(8, 10))} ${MONTHS[Number(s.slice(5, 7)) - 1]} ${Number(s.slice(0, 4))}` : `${Number(s.slice(0, 4))}`);
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const millions = (n: number) => (n >= 1e9 ? `${fmt(n / 1e9, 2)} billion` : n >= 1e6 ? `${fmt(n / 1e6, 1)} million` : fmt(n));
 
@@ -265,8 +289,8 @@ export function factsAnswer(query: string): FactAnswer | null {
   const templates = factTemplates(q);
   if (templates.length !== 1) return null;
   const t = templates[0];
-  const ents = factEntities(q);
-  if (!ents.length || ents.length > 2) return null;
+  const { ents, ambiguous } = resolve(q);
+  if (ambiguous || !ents.length || ents.length > 2) return null;
   const done = (text: string | null): FactAnswer | null => (text ? { kind: "facts", template: t, entities: ents.map((e) => e.q), text } : null);
   const comparing = COMPARE.some((w) => has(low, w));
   if (ents.length === 1) return comparing ? null : done(single(t, ents[0], q));

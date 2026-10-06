@@ -72,3 +72,32 @@ describe("FACTS: the trigger stays narrow", () => {
     expect((performance.now() - t0) / 200).toBeLessThan(5);
   });
 });
+
+describe("FACTS r2: data and trigger gates (DATA-REVIEW.md §4)", () => {
+  it("gate 1: no founding year for countries; the Berlin Wall keeps its dates", () => {
+    expect(factsAnswer("When was Italy founded?")).toBeNull();
+    expect(factsAnswer("When was the United States founded?")).toBeNull();
+    expect(text("In which year was the Berlin Wall built, and in which year did it come down?")).toMatch(/13 August 1961/);
+  });
+  it("gate 2: population only when dated >= 2020", () => {
+    expect(factsAnswer("What is the population of the Netherlands?")).toBeNull(); // latest statement 2013
+    expect(text("What is the population of Iceland?")).toMatch(/\(20(2\d)\)/);
+  });
+  it("gate 3: no former/unbuilt entities, no out-of-range values, no answer for a name with two entities", () => {
+    expect(factsAnswer("How long is the Bian River?")).toBeNull();
+    expect(factsAnswer("How tall is X-Seed 4000?")).toBeNull();
+    expect(factsAnswer("How big is Lake Agassiz?")).toBeNull();
+    expect(factsAnswer("What is the population of Bandung?")).toBeNull(); // city and regency share the label
+    expect(factsAnswer("What is the capital of Georgia?")).toBeNull(); // the US state is not in the table
+  });
+  it("gate 4: nickname aliases removed; every word of a name must be typed capitalised", () => {
+    expect(factsAnswer("How tall is the White House?")).toBeNull();
+    expect(factsAnswer("How big is Michigan?")).toBeNull();
+    expect(factsAnswer("How high is the Cape?")).toBeNull();
+    expect(factsAnswer("How long is the Green River?")).toBeNull();
+    expect(factsAnswer("How many people live in Garden City?")).toBeNull();
+    expect(factsAnswer("How tall is Trump Tower?")).toBeNull();
+    expect(factEntities("how deep is lake baikal?")).toEqual([]);
+    expect(factEntities("How deep is Lake Baikal?").map((e) => e.n)).toEqual(["Lake Baikal"]);
+  });
+});
