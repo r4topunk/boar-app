@@ -179,6 +179,10 @@ const r5Allowed = (w: string) => R5_QUESTION.has(w) || R5_PROPERTY.has(w) || R5_
 /** r3: a feature word glued to a name of that kind is the same place ("Mount Kilimanjaro", "Danube River"). */
 const FEATURE: Record<string, string> = { mount: "mountain", mt: "mountain", mountain: "mountain", river: "river", lake: "lake" };
 
+/** PROBE: lowercase one-word relaxation level 0–3 (0 = r6 as is). Env override for measurement only. */
+const LC_RELAX = Number((typeof process !== "undefined" && process.env?.FACTS_LCRELAX) || 0);
+/** PROBE: 1 = one-word aliases of relaxed entities count too (Bangalore, Kangchenjunga, Yangtze are aliases); 0 = labels only. */
+const LC_ALIAS = Number((typeof process !== "undefined" && process.env?.FACTS_LCALIAS) ?? 1) !== 0;
 let index: Map<string, FactEntity[]> | null = null;
 let lowerOk: Set<string> | null = null;
 function entityIndex(): Map<string, FactEntity[]> {
@@ -201,11 +205,24 @@ function entityIndex(): Map<string, FactEntity[]> {
   }
   // r3 gate 1: one-word country and capital labels may be typed lowercase, unless the word is on the risk list.
   const capitals = new Set(T.entities.filter((e) => e.k === "country").flatMap((e) => (e.cap ?? []).map((c) => c.toLowerCase())));
+  // PROBE (LCRELAX-PROBE.md, throwaway): V1 also natural features, V2 + cities ≥ 1 M, V3 + every kind; one-word label or
+  // one-word English alias of those entities; risk list and r5 neighbour guard unchanged.
+  const relaxed = (e: FactEntity) =>
+    LC_RELAX >= 3 ||
+    (LC_RELAX >= 1 && ["mountain", "river", "lake", "dam"].includes(e.k)) ||
+    (LC_RELAX >= 2 && e.k === "city" && (e.pop?.[0] ?? 0) >= 1e6);
   lowerOk = new Set(
     T.entities
       .filter((e) => !/\s/.test(e.n) && (e.k === "country" || (e.k === "city" && capitals.has(e.n.toLowerCase()))))
       .map((e) => e.n.toLowerCase())
       .concat(LOWER_ALIASES)
+      .concat(
+        T.entities
+          .filter((e) => LC_RELAX > 0 && relaxed(e))
+          .flatMap((e) => [e.n, ...(LC_ALIAS ? e.a ?? [] : [])])
+          .filter((n) => !/\s/.test(n))
+          .map((n) => n.toLowerCase()),
+      )
       .filter((n) => !LOWER_RISK.has(n)),
   );
   return index;
