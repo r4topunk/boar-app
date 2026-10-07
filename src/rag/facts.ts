@@ -14,6 +14,14 @@
  * aliases China / UK / Britain / US / USA / America and "the X" aliases ("the Amazon"); "size of" and "bigger/larger/
  * smaller than" ask for area; a name glued to an unknown capitalised word (Paris Hilton) or a compound property word
  * (area code) does not fire; a population dated before 2023 prints "(dated YEAR)".
+ * r4 (FACTS-r4-criterion.md): a lowercase or mixed-case name of ≥ 2 words resolves when, case-folded, it is the label or
+ * alias of exactly one entity and none of its words is on the risk list ("mont blanc", "the petronas towers"); the
+ * tokens thw/teh/hte/tje/th read as "the" only right before a name that resolves ("thw netherlands").
+ * r5 (FACTS-r5-criterion.md 54ab7a1b…): (A) every resolved name, any casing, needs an allowed word on BOTH sides (after
+ * skip-words, punctuation and numbers): edge, question/function word, property word, hedge/time word, unit, comparison
+ * connector, or a word of another resolved name; any other word ("paris hilton", "london broil") → no answer. (B) "whats /
+ * hows / wheres …" and "size of / capital of / population of / elevation of / height of / length of …" are questions
+ * without "?". (C) a multi-word name that, case-folded, is one label/alias of one entity resolves even with a risk-list word.
  */
 import table from "./facts.v1.json";
 import { titleCandidates } from "./wikiPack";
@@ -90,6 +98,8 @@ const GREATER = ["more", "bigger", "larger", "higher", "taller", "longer", "deep
 const LESSER = ["less", "fewer", "smaller", "lower", "shorter", "shallower"];
 const YES_NO = /^(is|are|does|do|did|has|have|was|were|can|could|would|will)\b/i;
 const QUESTION = /\?\s*$|^(what|which|who|when|where|how|is|are|does|do|did|has|have|was|were|can|could|would|will|if|tell|give|list|name)\b/i;
+/** r5 rule B (FACTS-r5-criterion.md B): question openers typed without "?" ("whats the capital of the philippines"). */
+const QUESTION_OPENERS = /^(whats|what['’]s|hows|how['’]s|wheres|where['’]s)(?![\p{L}\p{N}])|^(size|capital|population|elevation|height|length) of\b/iu;
 
 const has = (low: string, cue: string) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${cue.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`, "u").test(low);
 
@@ -105,12 +115,47 @@ const LOWER_RISK = new Set([
   "georgia", "turkey", "chad", "jordan", "guinea", "chile", "china", "america", "us", "wellington", "victoria", "sofia",
   "israel", "santiago", "kingston", "nice", "reading", "male", "malé",
 ]);
+/** r4 rule 2: typos of "the", read as "the" only when a resolved name follows right after. */
+const THE_TYPOS = /(?<![\p{L}\p{N}'’.-])(thw|teh|hte|tje|th)(?![\p{L}\p{N}'’.-])/gu;
 /** r3: r3 aliases that may be typed lowercase ("what currency does the uk use"). */
 const LOWER_ALIASES = ["uk", "u.k", "britain", "usa", "u.s"];
 /** r3: a lowercase name right after one of these is part of another place ("south sudan", "new mexico"): no answer. */
 const MODIFIERS = new Set(["north", "south", "east", "west", "northern", "southern", "eastern", "western", "central", "new", "latin", "equatorial", "american", "papua", "upper", "lower", "great", "french", "british", "dutch"]);
-/** r3: capitalised words that may sit next to a name without making it part of a longer one ("Is Chad …", "What Is The …"). */
-const FUNCTION_WORDS = new Set(["i", "is", "are", "was", "were", "does", "do", "did", "has", "have", "had", "can", "could", "would", "will", "what", "which", "who", "when", "where", "how", "if", "tell", "give", "list", "name", "big", "high", "tall", "long", "deep", "many", "much", "people", "population", "area", "capital", "currency", "language", "languages", "size", "or", "than", "more"]);
+/*
+ * r5 rule A allowlists (FACTS-r5-criterion.md A). The word right before and right after a resolved name, after skipping
+ * R5_SKIP words, punctuation and numbers, must be absent (edge) or in one of these sets, or a word of another resolved name.
+ */
+/** Skipped when looking for a name's neighbour (criterion A, exact list). */
+const R5_SKIP = new Set(["the", "a", "an", "of", "in", "at", "on", "for", "to", "and", "or"]);
+/** Question words: wh-words, auxiliaries/modals, pronouns, closed-class function words, and question-frame verbs. */
+const R5_QUESTION = new Set([
+  "what", "whats", "what's", "which", "who", "whom", "whose", "when", "where", "wheres", "where's", "why", "how", "hows", "how's",
+  "is", "isn't", "are", "aren't", "was", "wasn't", "were", "weren't", "am", "be", "been", "being", "does", "doesn't", "do", "don't",
+  "did", "didn't", "has", "have", "had", "having", "can", "could", "would", "will", "shall", "should", "may", "might", "must",
+  "i", "i'm", "you", "we", "they", "he", "she", "it", "it's", "its", "their", "there", "there's", "this", "that", "these", "those",
+  "me", "my", "your", "our", "us", "if", "tell", "give", "list", "name", "show", "know", "wonder", "by", "with", "from", "into",
+  "as", "so", "but", "not", "no", "yes", "any", "some", "all", "both", "each", "also", "just", "really", "very", "much", "many",
+  "more", "most", "less", "fewer", "then", "compare", "above", "below", "over", "under", "up", "down",
+  "use", "uses", "used", "using", "speak", "speaks", "spoken", "speaking", "live", "lives", "living", "located",
+  "stand", "stands", "stood", "put", "placed",
+]);
+/** Property lexicon (criterion A list, every one-word cue of FACT_LEXICON, and their superlatives / feature points). */
+const R5_PROPERTY = new Set([
+  "tall", "high", "big", "long", "deep", "population", "people", "capital", "currency", "language", "languages", "official",
+  "continent", "border", "borders", "area", "size", "elevation", "height", "length", "depth", "bigger", "larger", "smaller",
+  "taller", "longer", "shorter", "higher", "lower", "deeper", "shallower", "biggest", "largest", "smallest", "tallest",
+  "longest", "highest", "deepest", "lowest", "point", "top", "peak", "summit", "total",
+  ...Object.values(FACT_LEXICON).flat().filter((c) => !c.includes(" ")),
+]);
+/** Hedge and time words (criterion A list, plus the time phrase "these days" / "nowadays"). */
+const R5_HEDGE = new Set(["roughly", "about", "approximately", "approx", "around", "exactly", "today", "now", "currently", "called", "please", "again", "anyway", "days", "nowadays"]);
+/** Unit words (criterion A list, plus spelled-out forms). */
+const R5_UNITS = new Set(["m", "km", "feet", "ft", "foot", "miles", "mile", "mi", "sqkm", "sq", "square", "km2", "km²", "meters", "metres", "meter", "metre", "kilometres", "kilometers", "kilometre", "kilometer"]);
+/** Comparison connectors (criterion A list). */
+const R5_COMPARE = new Set(["or", "than", "vs", "versus", "compared"]);
+/** Multi-word property phrases ("capital city", "square kilometres"): a neighbour inside one counts as a property word. */
+const R5_PHRASES = Object.values(FACT_LEXICON).flat().filter((c) => c.includes(" ")).map((c) => c.split(" "));
+const r5Allowed = (w: string) => R5_QUESTION.has(w) || R5_PROPERTY.has(w) || R5_HEDGE.has(w) || R5_UNITS.has(w) || R5_COMPARE.has(w);
 /** r3: a feature word glued to a name of that kind is the same place ("Mount Kilimanjaro", "Danube River"). */
 const FEATURE: Record<string, string> = { mount: "mountain", mt: "mountain", mountain: "mountain", river: "river", lake: "lake" };
 
@@ -154,7 +199,7 @@ const typedAsName = (cand: string) =>
 /** Names shared with a well-known place that is not in the table (the US state Georgia): never answered (r2 gate 3). */
 const HOMONYMS = new Set(["georgia"]);
 
-interface Resolved { ents: FactEntity[]; ambiguous: boolean }
+interface Resolved { ents: FactEntity[]; ambiguous: boolean; starts: number[] }
 
 /** Entities the question names, in question order, longest n-gram first; a word inside a found name never counts again. */
 export function factEntities(query: string): FactEntity[] {
@@ -163,11 +208,26 @@ export function factEntities(query: string): FactEntity[] {
 
 /** As factEntities, plus whether any name resolved to two or more entities (r2 gate 3: then the question is not answered). */
 function resolve(query: string): Resolved {
+  // r4 rule 2: each "the" typo is read as "the" only if, so read, a resolved name starts at the next word.
+  const typos = [...query.matchAll(THE_TYPOS)];
+  if (!typos.length) return resolveTyped(query);
+  const tokenAt = (q: string, offset: number) => [...q.slice(0, offset).matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu)].length;
+  const accepted = typos.filter((m) => {
+    const q2 = query.slice(0, m.index!) + "the" + query.slice(m.index! + m[0].length);
+    return resolveTyped(q2).starts.includes(tokenAt(query, m.index!) + 1);
+  });
+  let q = query;
+  for (const m of [...accepted].reverse()) q = q.slice(0, m.index!) + "the" + q.slice(m.index! + m[0].length);
+  return resolveTyped(q);
+}
+
+function resolveTyped(query: string): Resolved {
   const idx = entityIndex();
   let ambiguous = false;
   const opening = (query.match(/[\p{L}\p{N}]+/u)?.[0] ?? "").toLowerCase();
   const used: string[] = [];
-  const found: Array<{ e: FactEntity; at: number }> = [];
+  const found: Array<{ e: FactEntity; at: number; tok: number }> = [];
+  const spans: Array<{ e: FactEntity; words: string[] }> = [];
   const low = query.toLowerCase();
   // Word tokens with offsets, split exactly like titleCandidates (r3: neighbours of a name, a leading "the").
   const toks = [...query.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu)].map((m) => ({
@@ -191,12 +251,20 @@ function resolve(query: string): Resolved {
     const words = lower.split(/\s+/);
     const at = span(words);
     const prev = at > 0 && glued(at - 1, at) ? toks[at - 1] : null;
-    const next = at >= 0 && at + words.length < toks.length && glued(at + words.length - 1, at + words.length) ? toks[at + words.length] : null;
     // r3 gate 1: a one-word country/capital name may be typed lowercase ("what is the population of canada").
     const lowerName = single && !/^\p{Lu}/u.test(cand) && lowerOk!.has(lower);
-    // r3: a lowercase multi-word name ("south sudan", "mexico city") still needs capitals, and its inner word must not
-    // answer for it ("sudan", "mexico"): the question is not answered.
-    if (!single && !typedAsName(cand) && idx.has(lower) && words.some((w) => lowerOk!.has(w))) {
+    // r4 rule 1: a lowercase/mixed-case name of ≥ 2 words resolves when, case-folded, it names exactly one entity (with
+    // an optional typed "the" before it) ("mont blanc", "mexico city").
+    let safeList: FactEntity[] | undefined;
+    // r5 rule C: the one-word risk list no longer blocks a multi-word name ("lake victoria", "new zealand"); the known
+    // outside homonym (HOMONYMS) still does.
+    if (!single && !typedAsName(cand) && !words.some((w) => HOMONYMS.has(w))) {
+      const l = idx.get(lower) ?? (prev?.w.toLowerCase() === "the" ? idx.get(`the ${lower}`) : undefined);
+      if (l?.length === 1) safeList = l;
+    }
+    // r3: otherwise a lowercase multi-word name ("south sudan", "mexico city") still needs capitals, and its inner word
+    // must not answer for it ("sudan", "mexico"): the question is not answered.
+    if (!safeList && !single && !typedAsName(cand) && idx.has(lower) && words.some((w) => lowerOk!.has(w))) {
       used.push(lower);
       ambiguous = true;
       continue;
@@ -204,20 +272,14 @@ function resolve(query: string): Resolved {
     // A lone word must be written as a name (capitalized), and never be the sentence's opening word.
     if (single && ((!/^\p{Lu}/u.test(cand) && !lowerName) || lower === opening)) continue;
     if (cand.length <= 3 && cand !== cand.toUpperCase() && !lowerName) continue;
-    if (!lowerName && !typedAsName(cand)) continue;
+    if (!lowerName && !safeList && !typedAsName(cand)) continue;
     let list = idx.get(lower);
     // r3 gate 2: "the UK", "the Amazon": an alias with a leading "the" matches when the question types the "the".
     if (!list && prev?.w.toLowerCase() === "the") list = idx.get((lower = `the ${lower}`));
     if (!list) continue;
-    // r3 gate 4: a name glued to a capitalised word that is not in the table is part of a longer name ("Paris Hilton",
-    // "London Eye", "Michael Jordan", "South America"); a lowercase one after "south"/"new" is another place.
-    const foreign = (t: { w: string } | null, i: number) => {
-      if (!t || i <= 0 || !/^\p{Lu}/u.test(t.w)) return false;
-      const w = t.w.toLowerCase();
-      if (FUNCTION_WORDS.has(w) || NAME_STOP.has(w) || idx.has(w)) return false;
-      return !(FEATURE[w] && list!.every((e) => e.k === FEATURE[w]));
-    };
-    if (foreign(prev, at - 1) || foreign(next, at + words.length) || (lowerName && prev && MODIFIERS.has(prev.w.toLowerCase()))) {
+    // r3: a lowercase one-word name after "south"/"new" is another place. (The r3 capitalised glue guard is replaced by
+    // the r5 two-sided neighbour guard below, which runs once every name is resolved.)
+    if (lowerName && prev && MODIFIERS.has(prev.w.toLowerCase())) {
       used.push(lower);
       ambiguous = true;
       continue;
@@ -231,9 +293,34 @@ function resolve(query: string): Resolved {
       continue;
     }
     const pick = pool[0];
-    if (!found.some((f) => f.e === pick)) found.push({ e: pick, at: low.indexOf(lower) });
+    spans.push({ e: pick, words });
+    if (!found.some((f) => f.e === pick)) found.push({ e: pick, at: low.indexOf(lower), tok: at });
   }
-  return { ents: found.sort((x, y) => x.at - y.at).map((f) => f.e), ambiguous };
+  if (!ambiguous && neighbourBlocked(toks, spans)) ambiguous = true;
+  return { ents: found.sort((x, y) => x.at - y.at).map((f) => f.e), ambiguous, starts: found.map((f) => f.tok) };
+}
+
+/**
+ * r5 rule A: true when some resolved name (every occurrence, any casing) has a disallowed neighbour on either side.
+ * Before/after the span: a glued Mount/Mt/Mountain/River/Lake of the entity's kind extends the name (r3 exception); then
+ * R5_SKIP words and numbers are skipped; the first other word must be allowed (r5Allowed, inside a multi-word lexicon
+ * phrase, or a word of another resolved name), or there must be none.
+ */
+function neighbourBlocked(toks: Array<{ w: string }>, spans: Array<{ e: FactEntity; words: string[] }>): boolean {
+  const lw = toks.map((t) => t.w.toLowerCase().replace(/’/g, "'"));
+  const starts = (words: string[]) => lw.flatMap((_, i) => (words.every((w, j) => lw[i + j] === w) ? [i] : []));
+  const owner = new Map<number, FactEntity>();
+  for (const s of spans) for (const i of starts(s.words)) s.words.forEach((_, j) => owner.set(i + j, s.e));
+  const inPhrase = (j: number) => R5_PHRASES.some((ph) => ph.some((_, k) => ph.every((w, m) => lw[j - k + m] === w)));
+  const ok = (j: number, dir: 1 | -1, e: FactEntity) => {
+    if (j >= 0 && j < lw.length && FEATURE[lw[j]] === e.k) j += dir;
+    while (j >= 0 && j < lw.length && (R5_SKIP.has(lw[j]) || /^\p{N}/u.test(lw[j]))) j += dir;
+    if (j < 0 || j >= lw.length) return true;
+    const o = owner.get(j);
+    if (o && o !== e) return true;
+    return r5Allowed(lw[j]) || inPhrase(j);
+  };
+  return spans.some((s) => starts(s.words).some((i) => !ok(i - 1, -1, s.e) || !ok(i + s.words.length, 1, s.e)));
 }
 
 /** The templates whose wording the question uses. */
@@ -379,7 +466,7 @@ export interface FactAnswer {
 /** The FACTS instant answer, or null (the question takes the normal path). English questions only. */
 export function factsAnswer(query: string): FactAnswer | null {
   const q = query.trim();
-  if (!q || !QUESTION.test(q)) return null;
+  if (!q || !(QUESTION.test(q) || QUESTION_OPENERS.test(q))) return null;
   const low = q.toLowerCase().replace(/[’']/g, "'");
   if (VETO.some((w) => has(low, w))) return null;
   const templates = factTemplates(q);

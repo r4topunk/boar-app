@@ -97,7 +97,8 @@ describe("FACTS r2: data and trigger gates (DATA-REVIEW.md §4)", () => {
     expect(factsAnswer("How long is the Green River?")).toBeNull();
     expect(factsAnswer("How many people live in Garden City?")).toBeNull();
     expect(factsAnswer("How tall is Trump Tower?")).toBeNull();
-    expect(factEntities("how deep is lake baikal?")).toEqual([]);
+    // r4 rule 1 (kept in r5 rule D): a lowercase multi-word name that names exactly one entity resolves.
+    expect(factEntities("how deep is lake baikal?").map((e) => e.n)).toEqual(["Lake Baikal"]);
     expect(factEntities("How deep is Lake Baikal?").map((e) => e.n)).toEqual(["Lake Baikal"]);
   });
 });
@@ -111,10 +112,10 @@ describe("FACTS r3: trigger recall fixes (FACTS-RECALL.md)", () => {
     for (const w of ["georgia", "turkey", "chad", "jordan", "china", "america"])
       expect(factsAnswer(`what is the population of ${w}`)).toBeNull();
     expect(factsAnswer("how tall is jordan")).toBeNull();
-    expect(factsAnswer("how long is the amazon river")).toBeNull(); // multi-word, lowercase
+    expect(factsAnswer("how long is the amazon river")?.entities).toEqual(["Q3783"]); // r4/r5 rule D: one exact label
     expect(factsAnswer("how tall is kilimanjaro")).toBeNull(); // a mountain, not a country or capital
     expect(factsAnswer("what is the population of south sudan")).toBeNull(); // not Sudan
-    expect(factsAnswer("what is the population of mexico city")).toBeNull(); // not Mexico
+    expect(factsAnswer("what is the population of mexico city")?.text).toMatch(/^Mexico City \(/); // r4/r5 rule D; not Mexico
     expect(factsAnswer("what is the population of new mexico")).toBeNull();
   });
   it("fix 2: aliases China, UK/U.K./the UK/Britain, US/U.S./USA/America, the Amazon", () => {
@@ -149,5 +150,48 @@ describe("FACTS r3: trigger recall fixes (FACTS-RECALL.md)", () => {
   it("fix 5: a population dated before 2023 prints (dated YEAR); 2023+ prints (YEAR)", () => {
     expect(text("How many people live in Nigeria?")).toMatch(/population 211\.4 million \(dated 2021\)\./);
     expect(text("What is the population of Canada?")).toMatch(/population 40 million \(2023\)\./);
+  });
+});
+
+describe("FACTS r5: two-sided neighbour guard, question openers, whole-label override (FACTS-r5-criterion.md)", () => {
+  it("rule A: a lowercase content word on either side of a name → no fire", () => {
+    for (const q of [
+      "how tall is paris hilton", "how tall is a mont blanc pen", "how big is a cuba libre", "how big is a london broil",
+      "how tall is mount everest base camp", "how tall is the paris las vegas eiffel tower", "how high is the mexico city metro fare",
+      "how long is the rio grande valley", "how tall is the berlin wall memorial", "what language is the japan times written in",
+      "how many people live in jersey city", "what is the population of new england",
+    ])
+      expect(factsAnswer(q), q).toBeNull();
+  });
+  it("rule A: question, property, hedge, unit and comparison words, and another resolved name, are allowed neighbours", () => {
+    expect(factsAnswer("how tall is mount everest")?.entities).toEqual(["Q513"]);
+    expect(text("how tall is mount everest in feet")).toMatch(/^Mount Everest \(/);
+    expect(text("how tall is the kuala lumpur tower")).toMatch(/^Kuala Lumpur Tower \(.*\): height 421 m/); // the whole label
+    expect(text("roughly how many people live in canada today?")).toMatch(/^Canada \(.*\): population 40 million/);
+    expect(text("What's the capital city of Ethiopia?")).toMatch(/^The capital of Ethiopia is Addis Ababa/); // "capital city"
+    expect(text("Is Chad bigger than Jordan by area?")).toMatch(/^Yes\. Chad is larger by area than Jordan/);
+    expect(text("how long is the danube river")).toMatch(/^Danube \(/); // r3 feature-word exception, any casing
+  });
+  it("rule A: a capitalised content word is checked too, on both sides and across punctuation", () => {
+    expect(factsAnswer("How tall is Paris Hilton?")).toBeNull();
+    expect(factsAnswer("Which language is spoken in Swiss schools?")).toBeNull();
+    expect(factsAnswer("What is the population of Paris, the city of light?")).toBeNull(); // "city" is not part of the label
+    expect(factsAnswer("How big is Greater London?")).toBeNull();
+  });
+  it("rule B: whats/hows/wheres and size/capital/population/elevation/height/length of … are questions without ?", () => {
+    expect(text("whats the capital of the philippines")).toMatch(/^The capital of Philippines is Manila/);
+    expect(text("capital of new zealand")).toMatch(/Wellington/);
+    expect(text("population of japan")).toMatch(/^Japan \(.*\): population/);
+    expect(factsAnswer("the capital of japan")).toBeNull(); // no opener, no "?"
+  });
+  it("rule C: a whole multi-word label resolves even with a risk-list word; a lone risk word still does not", () => {
+    expect(text("how big is lake victoria")).toMatch(/^Lake Victoria \(.*\): area 68,100 km²/);
+    expect(factsAnswer("how big is victoria")).toBeNull();
+    expect(factsAnswer("what is the population of georgia")).toBeNull();
+  });
+  it("rule D (r4 kept): safe lowercase multi-word names; typo-tolerant the", () => {
+    expect(text("how high is mont blanc")).toMatch(/^Mont Blanc \(.*\): elevation 4,806 m/);
+    expect(factsAnswer("how high are the petronas towers")).not.toBeNull();
+    expect(text("what is the capital of thw Netherlands?")).toMatch(/is Amsterdam/);
   });
 });
