@@ -22,6 +22,11 @@
  * connector, or a word of another resolved name; any other word ("paris hilton", "london broil") → no answer. (B) "whats /
  * hows / wheres …" and "size of / capital of / population of / elevation of / height of / length of …" are questions
  * without "?". (C) a multi-word name that, case-folded, is one label/alias of one entity resolves even with a risk-list word.
+ * r6 (FACTS-r6-criterion.md 60027d01…, B: five trigger fixes, nothing else): (1) the opening word whta/waht/wat → what,
+ * hwo → how, whats' → whats; (2) "official language(s) of X" and "continent of X" are questions without "?"; (3) "what
+ * continent is X in/on" for a place answers with its one country's continent; (4) "what country/countries surround(s) X" asks
+ * for borders; (5) "which is taller/higher, X or Y" / "is X taller/higher than Y": when each side is, case-folded, exactly
+ * the label/alias of one entity and both are mountains or both are buildings/towers/dams, the heights are compared.
  */
 import table from "./facts.v1.json";
 import { titleCandidates } from "./wikiPack";
@@ -31,7 +36,7 @@ export interface FactEntity {
   q: string; // Wikidata id
   n: string; // English label
   a?: string[]; // English aliases
-  k: string; // kind: country | city | lake | river | mountain | building | event | award | other
+  k: string; // kind: country | city | lake | river | mountain | building (incl. towers) | dam | event | award | other
   d?: string; // English description
   pop?: Num;
   area?: number; // km²
@@ -100,6 +105,21 @@ const YES_NO = /^(is|are|does|do|did|has|have|was|were|can|could|would|will)\b/i
 const QUESTION = /\?\s*$|^(what|which|who|when|where|how|is|are|does|do|did|has|have|was|were|can|could|would|will|if|tell|give|list|name)\b/i;
 /** r5 rule B (FACTS-r5-criterion.md B): question openers typed without "?" ("whats the capital of the philippines"). */
 const QUESTION_OPENERS = /^(whats|what['’]s|hows|how['’]s|wheres|where['’]s)(?![\p{L}\p{N}])|^(size|capital|population|elevation|height|length) of\b/iu;
+/** r6 fix 1: typos of the opening "what" / "how" (exact list), read as the word they stand for. */
+const OPENER_TYPOS: Array<[RegExp, string]> = [[/^(whta|waht|wat)(?![\p{L}\p{N}'’])/iu, "what"], [/^hwo(?![\p{L}\p{N}'’])/iu, "how"], [/^whats['’](?![\p{L}\p{N}])/iu, "whats"]];
+/** r6 fix 2: property-first openers typed without "?" ("official language of iran", "continent of kenya"). */
+const R6_OPENERS = /^(official languages?|continent) of\b/iu;
+/** r6 fix 3: "what continent is X in/on" (a place: answered with its country's continent). */
+const R6_CONTINENT = /^(what|which) continent (is|are)\b.*\b(in|on)\s*\??\s*$/iu;
+/** r6 fix 4: "what country/countries border(s)/surround(s) X" asks for borders. */
+const R6_SURROUND = /^(what|which) (country|countries) (?:surround|surrounds)\b/iu;
+/** r6 fix 5: the two height-comparison frames; each side must be one whole name. */
+const R6_TALLER = [
+  /^(?:which|what)(?: one)? is (?:taller|higher)\s*[,:]?\s+(?:the\s+)?(.+?)\s+or\s+(?:the\s+)?(.+?)\s*\??\s*$/iu,
+  /^is (?:the\s+)?(.+?) (?:taller|higher) than (?:the\s+)?(.+?)\s*\??\s*$/iu,
+];
+/** r6 fix 5: kinds compared by height in those frames (a mountain with a mountain, a structure with a structure). */
+const TALL_CLASS: Record<string, string> = { mountain: "mountain", building: "structure", dam: "structure" };
 
 const has = (low: string, cue: string) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${cue.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}\\p{N}])`, "u").test(low);
 
@@ -456,6 +476,37 @@ function fit(tall: FactEntity, lake: FactEntity, query: string): string | null {
   );
 }
 
+/** r6 fix 3: a place whose countries (P17) include exactly one table country, which is on exactly one continent. */
+function placeContinent(e: FactEntity): string | null {
+  if (e.k === "country" || !e.ctry?.length) return null;
+  const c = T.entities.filter((x) => x.k === "country" && e.ctry!.includes(x.n));
+  // A country on several continents (Egypt, France with its overseas regions) does not tell where the place is.
+  if (c.length !== 1 || c[0].cont?.length !== 1) return null;
+  return `${e.n} is in ${c[0].n}, which is in ${c[0].cont[0]}.${source(null)}`;
+}
+
+/**
+ * r6 fix 5: "which is taller/higher, X or Y" / "is X taller/higher than Y" where each side, case-folded and with an
+ * optional leading "the", is exactly one label/alias of exactly one entity, both of the same height class.
+ */
+function tallerFrame(q: string): FactAnswer | null {
+  const idx = entityIndex();
+  for (const re of R6_TALLER) {
+    const m = q.match(re);
+    if (!m) continue;
+    const side = (s: string) => {
+      const l = idx.get(s.toLowerCase().replace(/[’]/g, "'"));
+      return l?.length === 1 ? l[0] : null;
+    };
+    const a = side(m[1]);
+    const b = side(m[2]);
+    if (!a || !b || a === b || !TALL_CLASS[a.k] || TALL_CLASS[a.k] !== TALL_CLASS[b.k]) return null;
+    const text = compare("height", a, b, q);
+    return text ? { kind: "facts", template: "height", entities: [a.q, b.q], text } : null;
+  }
+  return null;
+}
+
 export interface FactAnswer {
   kind: "facts";
   template: FactTemplate;
@@ -465,17 +516,27 @@ export interface FactAnswer {
 
 /** The FACTS instant answer, or null (the question takes the normal path). English questions only. */
 export function factsAnswer(query: string): FactAnswer | null {
-  const q = query.trim();
-  if (!q || !(QUESTION.test(q) || QUESTION_OPENERS.test(q))) return null;
+  let q = query.trim();
+  // r6 fix 1: an opener typo is read as "what" / "how".
+  for (const [re, w] of OPENER_TYPOS) q = q.replace(re, w);
+  // r6 fix 4: "what country surrounds X" is read as "what country borders X".
+  q = q.replace(R6_SURROUND, "$1 $2 border");
+  if (!q || !(QUESTION.test(q) || QUESTION_OPENERS.test(q) || R6_OPENERS.test(q))) return null;
   const low = q.toLowerCase().replace(/[’']/g, "'");
   if (VETO.some((w) => has(low, w))) return null;
   const templates = factTemplates(q);
   if (templates.length !== 1) return null;
   const t = templates[0];
+  if (t === "height") {
+    const framed = tallerFrame(q);
+    if (framed) return framed;
+  }
   const { ents, ambiguous } = resolve(q);
   if (ambiguous || !ents.length || ents.length > 2) return null;
   const done = (text: string | null): FactAnswer | null => (text ? { kind: "facts", template: t, entities: ents.map((e) => e.q), text } : null);
   const comparing = COMPARE.some((w) => has(low, w));
+  // r6 fix 3: "what continent is <place> in/on" → the continent of the place's one country.
+  if (ents.length === 1 && t === "continent" && !ents[0].cont && R6_CONTINENT.test(q)) return done(placeContinent(ents[0]));
   if (ents.length === 1) return comparing ? null : done(single(t, ents[0], q));
   // Two entities: a comparison of one numeric value, or a height against a lake's depth.
   if (t === "depth") {

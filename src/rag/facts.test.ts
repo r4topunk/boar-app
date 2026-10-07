@@ -141,7 +141,8 @@ describe("FACTS r3: trigger recall fixes (FACTS-RECALL.md)", () => {
     expect(factsAnswer("How tall is the London Eye?")).toBeNull();
     expect(factsAnswer("How tall is Michael Jordan?")).toBeNull();
     expect(factsAnswer("How big is South America?")).toBeNull();
-    expect(factsAnswer("How big is Lake Chad?")).toBeNull();
+    // r6: Lake Chad is now a table lake (asset coverage); the glued name answers for the lake, never the country Chad.
+    expect(factsAnswer("How big is Lake Chad?")?.entities).toEqual(["Q125309"]);
     expect(factsAnswer("What is the area code for London?")).toBeNull();
     expect(factTemplates("What is your area of expertise?")).toEqual([]);
     expect(text("What Is The Population Of France?")).toMatch(/^France \(.*\): population/); // title case still fires
@@ -193,5 +194,41 @@ describe("FACTS r5: two-sided neighbour guard, question openers, whole-label ove
     expect(text("how high is mont blanc")).toMatch(/^Mont Blanc \(.*\): elevation 4,806 m/);
     expect(factsAnswer("how high are the petronas towers")).not.toBeNull();
     expect(text("what is the capital of thw Netherlands?")).toMatch(/is Amsterdam/);
+  });
+});
+
+describe("FACTS r6: five trigger fixes (FACTS-r6-criterion.md B)", () => {
+  it("fix 1: opener typos whta/waht/wat → what, hwo → how, whats' → whats", () => {
+    expect(text("waht is the capital of Chile")).toMatch(/^The capital of Chile is Santiago/);
+    expect(factsAnswer("waht is the capital of chile")).toBeNull(); // lowercase "chile" stays on the r3 risk list
+    expect(text("whta is the population of Canada?")).toMatch(/^Canada \(.*\): population/);
+    expect(text("wat is the area of france")).toMatch(/^France \(.*\): area 643,801 km²/);
+    expect(text("hwo tall is the burj khalifa")).toMatch(/^Burj Khalifa \(.*\): height 828 m/);
+    expect(text("whats' the capital of peru")).toMatch(/^The capital of Peru is Lima/);
+    expect(factsAnswer("Wat Arun is a temple")).toBeNull(); // only the opening word of a question frame
+  });
+  it("fix 2: official language(s) of X / continent of X without what or ?", () => {
+    expect(text("official language of brazil")).toMatch(/^Official languages of Brazil: .*Portuguese/);
+    expect(text("official languages of switzerland")).toMatch(/French, German, Italian and Romansh/);
+    expect(text("continent of kenya")).toMatch(/^Kenya is in Africa\./);
+    expect(factsAnswer("language of brazil")).toBeNull(); // not one of the listed openers
+  });
+  it("fix 3: what/which continent is <place> in/on → its one country's continent", () => {
+    expect(text("which continent is Addis Ababa in?")).toMatch(/^Addis Ababa is in Ethiopia, which is in Africa\./);
+    expect(text("what continent is nairobi on")).toMatch(/^Nairobi is in Kenya, which is in Africa\./);
+    expect(factsAnswer("What continent is Paris on?")).toBeNull(); // France spans several continents (overseas regions)
+  });
+  it("fix 4: what country/countries surround(s) X asks for borders", () => {
+    expect(text("what countries surround iran?")).toMatch(/^Iran borders Afghanistan, .*Turkmenistan/);
+    expect(text("What country surrounds Lesotho")).toMatch(/^Lesotho borders South Africa\./);
+  });
+  it("fix 5: which is taller/higher, X or Y / is X taller/higher than Y, two mountains or two structures, any casing", () => {
+    expect(text("which is higher, aconcagua or kilimanjaro")).toMatch(/^Aconcagua is taller than Mount Kilimanjaro: Aconcagua 6,962 m/);
+    expect(text("is aconcagua higher than k2?")).toMatch(/^No\. K2 is taller than Aconcagua/);
+    expect(text("is the eiffel tower taller than the cn tower?")).toMatch(/^No\. CN Tower is taller than Eiffel Tower/);
+    expect(text("which is taller, the empire state building or the chrysler building?")).toMatch(/^Empire State Building is taller than Chrysler Building/);
+    expect(factsAnswer("which is higher, aconcagua or the burj khalifa")).toBeNull(); // a mountain and a building
+    expect(factsAnswer("which is taller, everest base camp or k2")).toBeNull(); // a side that is not one whole name
+    expect(factsAnswer("Which is taller, K2 or Everest?")).toBeNull(); // "Everest" alone is not a label/alias (no hand aliases)
   });
 });
