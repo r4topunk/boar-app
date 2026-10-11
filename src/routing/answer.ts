@@ -40,6 +40,7 @@ import {
   sentenceNamesSubject,
   falseQuantumClaims,
   isSubstantive,
+  mergeSources,
   identifiersIn,
   titleHasIdentifier,
   sourceLanguageLead,
@@ -87,6 +88,7 @@ import { DepthModel, planAnswer, resolveDeepModel, AnswerPlan, deepAutoIneligibi
 import { isCompactModel, pickDefaultAnswerModel, tooBigForLowRam } from "./defaultModel";
 import { buildVerificationInput, parseVerificationVerdict, VERIFICATION_INSTRUCTION } from "./verify";
 import { taskRequest } from "../inference/format";
+import { DEEP_ITER_MAX_SOURCES, DEEP_ITER_PLANNER_SYSTEM, deepIterPlannerInput, parseDeepIterQueries } from "./deepIter";
 import {
   detectGeoIntent,
   distanceMeters,
@@ -263,6 +265,16 @@ export const PLACES_LIMIT = 10;
 export const FAST_THINKING_BUDGET = 256;
 // DT512 arm: half the deep thinking budget (DEEPTHINK measured 1024; DEEPTHINK-2 found no gain at 3072).
 export const DEEP_THINKING_BUDGET = 512;
+/**
+ * DEEPITER arm: follow-up searches the deep thinking tier's planner may add after the first retrieval (src/routing/deepIter.ts).
+ * 0 = off (exactly the DT512 path). settings.deepIterFollowups overrides it.
+ */
+export const DEEP_ITER_FOLLOWUPS = 2;
+/** DEEPITER: the deep tier's source budget while follow-ups are on (DEEP_CONTEXT_TOKENS 400 otherwise), so the extra sources fit. */
+export const DEEP_ITER_CONTEXT_TOKENS = 800;
+/** DEEPITER planner call: a short list, greedy, no thinking. */
+const DEEP_ITER_PLANNER_TOKENS = 64;
+const DEEP_ITER_PLANNER_TIMEOUT_MS = 20_000;
 
 /** Room kept for the system prompt, history and template tokens around the sources. */
 const PROMPT_OVERHEAD_TOKENS = 512;
@@ -988,12 +1000,18 @@ export function createAnswerer(deps: AnswerDeps) {
       }
       if (stopRequested) return finish(genTier, "stopped", "", [], receipt({ retrievalMs }));
 
+      // DEEPITER: the deep model's thinking answer (never health, never the fast model's deep fallback) may search again.
+      const iterFollowups =
+        gen && genLlm && deepModel && gen.modelId === deepModel.id && genTier === "deep" && gen.mode === "single" && gen.thinking &&
+        !health && plan.retrieve
+          ? Math.max(0, Math.floor(settings.deepIterFollowups ?? DEEP_ITER_FOLLOWUPS))
+          : 0;
       // Never let sources + answer overflow the context window (2048 on 4GB phones).
       const ctxSize = deps.contextSize?.() ?? 4096;
       const budget = Math.max(
         256,
         Math.min(
-          gen?.contextTokens ?? 1200,
+          iterFollowups > 0 ? DEEP_ITER_CONTEXT_TOKENS : gen?.contextTokens ?? 1200,
           ctxSize -
             Math.min(ctx.maxTokens, gen?.maxTokens ?? Infinity) -
             PROMPT_OVERHEAD_TOKENS -
@@ -1005,10 +1023,80 @@ export function createAnswerer(deps: AnswerDeps) {
       const substantive = raw.filter(isSubstantive);
       if (substantive.length < raw.length) reasonCodes.push(`context:no-content-dropped-${raw.length - substantive.length}`);
       raw = substantive;
+      /** DEEPITER: follow-up passages kept on their own query's topic (the subject filter below keeps them too). */
+      const iterAccepted = new Set<string>();
+      /**
+       * DEEPITER: the follow-up queries that added passages. Compression ranks against the question plus these: against the
+       * question alone its half-relevance floor drops the follow-up passages, which by design cover what the question's
+       * words do not.
+       */
+      let iterQueries: string[] = [];
+      /** DEEPITER: the deep model loaded early for the planner (residency and load time as if loaded below). */
+      let iterResidentBefore: string | null | undefined;
+      let iterLoadMs = 0;
+      if (iterFollowups > 0 && gen && genLlm && !stopRequested) {
+        iterResidentBefore = deps.engine.getModelInfo()?.filename ?? null;
+        let loaded = iterResidentBefore === genLlm.filename;
+        if (!loaded) {
+          stage("loading_model", genTier, genLlm.id);
+          const ls = deps.now();
+          sampleMemory();
+          try {
+            const r = await deps.engine.load(genLlm.filename, { meta: { modelId: genLlm.id, label: genLlm.label } });
+            if (r.warning) emit({ type: "warning", answerId, code: "model_streams_from_storage", message: r.warning });
+            if (r.backend?.kind === "cpu-fallback") reasonCodes.push("backend:cpu-fallback");
+            loaded = true;
+          } catch {
+            // The load below fails the same way and reports it.
+            reasonCodes.push("deepiter:planner-load-failed");
+          }
+          iterLoadMs = deps.now() - ls;
+          sampleMemory();
+        }
+        if (loaded && !stopRequested) {
+          const firstKept = raw.filter((c) => onSubject(c));
+          let plannerText = "";
+          try {
+            plannerText = await deps.engine.generate({
+              ...taskRequest(DEEP_ITER_PLANNER_SYSTEM, deepIterPlannerInput(req.query, firstKept, iterFollowups), "Queries:", deps.engine.hasEmbeddedChatTemplate()),
+              nPredict: DEEP_ITER_PLANNER_TOKENS,
+              temperature: 0,
+              enableThinking: false,
+              timeoutMs: DEEP_ITER_PLANNER_TIMEOUT_MS,
+            });
+          } catch (e: any) {
+            console.warn("[answer] deepiter planner failed:", e?.message ?? e);
+            reasonCodes.push("deepiter:planner-error");
+          }
+          const followups = parseDeepIterQueries(plannerText, [searchQuery, req.query], iterFollowups);
+          reasonCodes.push(followups.length ? `deepiter:followups-${followups.length}` : "deepiter:planner-none");
+          const extra: RetrievedChunk[] = [];
+          for (const q of followups) {
+            if (stopRequested) break;
+            const got = await deps.retrieve(q, 6).catch((e) => {
+              console.warn("[answer] deepiter retrieval failed:", e?.message ?? e);
+              return [] as RetrievedChunk[];
+            });
+            for (const c of got.filter(isSubstantive)) {
+              if (onSubject(c)) extra.push(c);
+              else if (!cryptoBlocked(c) && onTopic(q, c)) {
+                extra.push(c);
+                iterAccepted.add(c.chunkId);
+              }
+            }
+          }
+          if (followups.length) {
+            const merged = mergeSources([raw, extra]).sources.slice(0, Math.max(DEEP_ITER_MAX_SOURCES, raw.length));
+            reasonCodes.push(`deepiter:added-${merged.length - raw.length}`);
+            if (merged.length > raw.length) iterQueries = followups;
+            raw = merged;
+          }
+        }
+      }
       // A retrieved page of an identifier the question names always gets a place, first (Boar, dddd8a8).
       const pinned = new Set(ids.length ? raw.filter((c) => titleHasIdentifier(c.title, ids)).map((c) => c.chunkId) : []);
       if (pinned.size) reasonCodes.push(`context:pinned-${pinned.size}`);
-      const compressed = compressContext(matchQuery, raw, { tokenBudget: budget, pinned });
+      const compressed = compressContext(iterQueries.length ? [matchQuery, ...iterQueries].join(" ") : matchQuery, raw, { tokenBudget: budget, pinned });
       let sources = compressed.chunks;
       reasonCodes.push(`context:${compressed.tokensBefore}->${compressed.tokensAfter}`);
 
@@ -1019,7 +1107,7 @@ export function createAnswerer(deps: AnswerDeps) {
       const guarded = gen?.mode !== "multipass";
       // Health has its own, stricter topic filter below (the condition, lay sources allowed).
       if (guarded && !health && sources.length) {
-        const kept = sources.filter((c) => onSubject(c));
+        const kept = sources.filter((c) => onSubject(c) || iterAccepted.has(c.chunkId));
         if (kept.length < sources.length) reasonCodes.push(`grounding:off-topic-dropped-${sources.length - kept.length}`);
         if (!kept.length) reasonCodes.push("grounding:no-good-source");
         sources = kept;
@@ -1224,7 +1312,7 @@ export function createAnswerer(deps: AnswerDeps) {
         });
       }
 
-      let loadMs = gateLoadMs;
+      let loadMs = gateLoadMs + iterLoadMs;
       /** ModelLoadError.kind of the last failed load (memory | engine | corrupt | missing). */
       let loadFailureKind: LoadFailureKind | undefined;
       const ensureLoaded = async (m: InstalledLlm, tier: AnswerTier): Promise<string | null> => {
@@ -1243,7 +1331,7 @@ export function createAnswerer(deps: AnswerDeps) {
         }
       };
 
-      const residentBefore = deps.engine.getModelInfo()?.filename ?? null;
+      const residentBefore = iterResidentBefore !== undefined ? iterResidentBefore : deps.engine.getModelInfo()?.filename ?? null;
       const residency: ModelResidency = residentBefore === genLlm.filename ? "resident" : residentBefore === null ? "cold" : "switched";
       sampleMemory();
       const loadError = await ensureLoaded(genLlm, genTier);

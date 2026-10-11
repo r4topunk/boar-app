@@ -489,6 +489,8 @@ export interface AnswerSettings {
   largeModelConfirmedIds?: string[];
   /** Models whose last load killed the app: not loaded again unless confirmed after the crash. */
   loadCrashedIds?: string[];
+  /** DEEPITER arm: follow-up searches on the deep thinking tier (answer.ts DEEP_ITER_FOLLOWUPS when unset; 0 = off). */
+  deepIterFollowups?: number;
 }
 
 export async function getAnswerSettings(): Promise<AnswerSettings> {
