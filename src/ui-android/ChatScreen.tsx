@@ -53,7 +53,7 @@ import { answer as engineAnswer } from "../routing/answerService";
 import type { AnswerHandle } from "../routing/events";
 import { chatQueryStats, runChatAnswer, VERBATIM_MESSAGE_COUNT } from "./chat/runChatAnswer";
 import { loadChatAnswerContext } from "./chat/chatContext";
-import { showsSafetyNote, type BridgeState } from "./chat/answerBridge";
+import { listedSources, showsSafetyNote, type BridgeState } from "./chat/answerBridge";
 import { SafetyNote } from "./components/SafetyNote";
 import { getPersonality, PersonalityId, PERSONALITIES } from "../constants/personalities";
 import {
@@ -661,7 +661,7 @@ export function ChatScreen({
                       ...m,
                       // The instant preview shows until the model's text (or the final answer) arrives.
                       text: s.text || (s.outcome ? "" : s.instant?.text ?? ""),
-                      citations: s.sources,
+                      citations: listedSources(s),
                       notice: s.notice,
                       safety: showsSafetyNote(s),
                       timedOut: s.outcome === "timeout" || undefined,
@@ -675,7 +675,7 @@ export function ChatScreen({
         activeAnswerRef.current = run.handle;
         try {
           const { result, state } = await run.done;
-          chunks = state.sources;
+          chunks = listedSources(state);
           assistantText = state.text;
           tokensGenerated = result.receipt.tokens;
           ttftMs = result.receipt.ttftMs;

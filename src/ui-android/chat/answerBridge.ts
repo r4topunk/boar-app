@@ -29,8 +29,13 @@ export interface BridgeState {
   answerId: string | null;
   /** What the bubble shows: streamed tokens while running, the engine's final text after done. */
   text: string;
-  /** Sources as the engine sent them (shown at once; "[n]" = sources[n - 1]). */
+  /**
+   * While running: the sources events, shown at once ("[n]" = sources[n - 1]). After finalizeBridge: the result's
+   * kept sources (what the answer rests on), with the sources events' list moved to shownSources.
+   */
   sources: SourceChunk[];
+  /** After finalizeBridge: the sources the engine listed during the answer (kept or not; the eval's retrievedTitles). */
+  shownSources?: SourceChunk[];
   /** Instant-tier preview (extractive snippet), shown until the model's text arrives. */
   instant?: { text: string; sourceIndex: number; confidence: number };
   stage?: AnswerStageName;
@@ -113,7 +118,8 @@ export function answerBridge(state: BridgeState, event: AnswerEvent): BridgeStat
 
 /**
  * The engine's result is the authoritative final answer: its text replaces whatever streamed (a card, a decline,
- * an instant answer or a CT-1 citation cleanup), its sources are the kept ones. A result of another answer is ignored.
+ * an instant answer or a CT-1 citation cleanup), its sources are the kept ones (the listed ones move to shownSources).
+ * A result of another answer is ignored.
  */
 export function finalizeBridge(state: BridgeState, result: AnswerResult): BridgeState {
   if (state.answerId !== null && state.answerId !== result.answerId) return state;
@@ -121,13 +127,22 @@ export function finalizeBridge(state: BridgeState, result: AnswerResult): Bridge
     ...state,
     answerId: result.answerId,
     text: result.text,
-    sources: result.sources.length > 0 || state.sources.length === 0 ? (result.sources as SourceChunk[]) : state.sources,
+    sources: result.sources as SourceChunk[],
+    shownSources: state.sources,
     tier: result.tier,
     outcome: result.outcome,
     receipt: result.receipt,
     stage: undefined,
     ...(result.cited ? { cited: result.cited } : {}),
   };
+}
+
+/**
+ * What the bubble lists under the answer: the kept sources; when the answer kept none (a card, a decline), the ones the
+ * engine listed while answering, as related reading.
+ */
+export function listedSources(state: BridgeState): SourceChunk[] {
+  return state.sources.length > 0 ? state.sources : state.shownSources ?? [];
 }
 
 /** True while the answer runs (no done yet). */
