@@ -44,9 +44,16 @@ import {
   getDeepResearchMode,
   getVoiceInputEnabled,
   getAdaptiveRoutingEnabled,
+  getLegacyChatPipeline,
 } from "../models/settings";
 import { runDeepResearch, ResearchProgress } from "../services/orchestrator";
 import { runAdaptiveChat } from "../services/adaptiveChat";
+import { answer as engineAnswer } from "../routing/answerService";
+import type { AnswerHandle } from "../routing/events";
+import { chatQueryStats, runChatAnswer, VERBATIM_MESSAGE_COUNT } from "./chat/runChatAnswer";
+import { loadChatAnswerContext } from "./chat/chatContext";
+import { showsSafetyNote, type BridgeState } from "./chat/answerBridge";
+import { SafetyNote } from "./components/SafetyNote";
 import { getPersonality, PersonalityId, PERSONALITIES } from "../constants/personalities";
 import {
   createSession,
@@ -97,9 +104,20 @@ interface Message {
   timedOut?: boolean;
   interruptedByBackground?: boolean;
   feedback?: "up" | "down" | null;
+  /** The engine's notice for this answer (weak sources / declined, model streaming from storage). */
+  notice?: string;
+  /** Health/first-aid/safety answer: the safety note (emergency line + review caveat) is shown. */
+  safety?: boolean;
+  /** The engine's error for this answer (load failure, OOM, ...). */
+  errorText?: string;
 }
 
-const VERBATIM_MESSAGE_COUNT = 6;
+/** Engine stage → the chat's processing indicator. */
+function processingStatusOf(s: BridgeState): ProcessingStatus | null {
+  if (s.outcome) return null;
+  if (!s.stage || s.stage === "retrieving") return "retrieving";
+  return s.stage === "generating" ? "generating" : "thinking";
+}
 
 function researchStageLabel(p: ResearchProgress, t: (key: string, opts?: Record<string, unknown>) => string): string {
   if (p.stage === "decomposing") return t("chatScreen.research.decomposing");
@@ -411,6 +429,8 @@ export function ChatScreen({
   }, [ready, deviceEvalRequest]);
 
   const stopRequestedRef = useRef(false);
+  /** The running answerService answer, so Stop goes through its handle (it settles the answer, then the model). */
+  const activeAnswerRef = useRef<AnswerHandle | null>(null);
 
   // Stop only takes effect between generated tokens, so while the prompt is
   // still being processed it can take a while; show that the tap registered.
@@ -420,7 +440,8 @@ export function ChatScreen({
     setStopping(true);
     setProcessing((prev) => (prev ? { ...prev, label: t("chatScreen.stopping") } : prev));
     impact(ImpactFeedbackStyle.Heavy);
-    await llamaEngine.stop();
+    if (activeAnswerRef.current) await activeAnswerRef.current.stop();
+    else await llamaEngine.stop();
   }, [t]);
 
   const cancelBackgroundTask = useCallback(async () => {
@@ -447,7 +468,8 @@ export function ChatScreen({
   const stopAndAwaitGeneration = useCallback(async () => {
     if (!sendTaskRef.current) return;
     stopRequestedRef.current = true;
-    await llamaEngine.stop();
+    if (activeAnswerRef.current) await activeAnswerRef.current.stop();
+    else await llamaEngine.stop();
     await sendTaskRef.current.catch(() => {});
   }, []);
 
@@ -552,20 +574,13 @@ export function ChatScreen({
     let assistantText = "";
 
     try {
-      const [maxTokens, activePersonalityId, customPrompt] = await Promise.all([
-        getMaxTokens(),
-        getPersonalityId(),
-        getCustomSystemPrompt(),
-      ]);
-      const personality = getPersonality(activePersonalityId);
-      const systemPrompt = activePersonalityId === "custom" ? customPrompt : personality.systemPrompt;
-      const styleReminder = activePersonalityId === "custom" ? undefined : personality.styleReminder;
-
+      // One context for every path: tone, custom prompt, max tokens, summary + verbatim turns (chat/chatContext.ts).
       const priorMessages = messagesRef.current.filter((m) => m.text.length > 0);
-      const verbatimTurns: ConversationTurn[] = priorMessages
-        .slice(-VERBATIM_MESSAGE_COUNT)
-        .map((m) => ({ role: m.role, text: m.role === "assistant" ? stripThinking(m.text) : m.text }));
-      const history = { summary: sessionSummaryRef.current, turns: verbatimTurns };
+      const answerCtx = await loadChatAnswerContext(priorMessages, sessionSummaryRef.current);
+      const systemPrompt = answerCtx.systemPrompt ?? "";
+      const styleReminder = answerCtx.styleReminder;
+      const history = answerCtx.history!;
+      const maxTokens = answerCtx.maxTokens;
 
       let firstToken = true;
       let firstTokenTime = 0;
@@ -592,6 +607,8 @@ export function ChatScreen({
       // for Deep Research and for the plain fixed-active-model path, so
       // existing QueryStats consumers see no shape change for those.
       let adaptiveTelemetry: Partial<QueryStats> | null = null;
+      // answerService path: the receipt's numbers (answer.ts also persists the execution record itself).
+      let answerTelemetry: Partial<QueryStats> | null = null;
 
       if (deepResearchModeRef.current) {
         // Deep Research Mode is completely separate from adaptive routing
@@ -615,7 +632,57 @@ export function ChatScreen({
             prev.map((m) => (m.id === assistantId ? { ...m, timedOut: true } : m))
           );
         }
+      } else if (!(await getLegacyChatPipeline())) {
+        // The measured engine path (routing/answer.ts via answerService): the same answer() the device eval runs.
+        // Events fold into the message through chat/answerBridge.ts, flushed every ~50 ms (chat/runChatAnswer.ts).
+        let firstTokenAt = 0;
+        const run = runChatAnswer({
+          answer: engineAnswer,
+          request: { query },
+          ctx: answerCtx,
+          onEvent: (e) => {
+            if (e.type !== "token") return;
+            tokensGenerated += 1;
+            if (!firstTokenAt) firstTokenAt = performance.now();
+          },
+          onUpdate: (s) => {
+            const status = processingStatusOf(s);
+            setProcessing(status ? { messageId: assistantId, status } : null);
+            if (firstTokenAt && !s.outcome) {
+              const secs = (performance.now() - firstTokenAt) / 1000;
+              if (secs > 0) setLiveTokPerSec(tokensGenerated / secs);
+            }
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? {
+                      ...m,
+                      // The instant preview shows until the model's text (or the final answer) arrives.
+                      text: s.text || (s.outcome ? "" : s.instant?.text ?? ""),
+                      citations: s.sources,
+                      notice: s.notice,
+                      safety: showsSafetyNote(s),
+                      timedOut: s.outcome === "timeout" || undefined,
+                      errorText: s.outcome === "error" ? s.error?.message ?? "error" : undefined,
+                    }
+                  : m
+              )
+            );
+          },
+        });
+        activeAnswerRef.current = run.handle;
+        try {
+          const { result, state } = await run.done;
+          chunks = state.sources;
+          assistantText = state.text;
+          tokensGenerated = result.receipt.tokens;
+          ttftMs = result.receipt.ttftMs;
+          answerTelemetry = chatQueryStats(result);
+        } finally {
+          activeAnswerRef.current = null;
+        }
       } else {
+        // Legacy path (dev builds with legacyChatPipeline on): runAdaptiveChat / the fixed model.
         // classifyTask/isRetrievalIrrelevant are the same deterministic,
         // tested rule router.ts uses (src/routing/classify.ts) — reused
         // directly by the fixed-model path below regardless of whether
@@ -750,6 +817,7 @@ export function ChatScreen({
         modelId: baseModelId,
         ...(fixedTaskType ? { taskType: fixedTaskType, retrievalUsed: chunks.length > 0 } : {}),
         ...(adaptiveTelemetry ?? {}),
+        ...(answerTelemetry ?? {}),
       };
       recordQueryStats(finalStats);
       // Persisted (SQLite), survives reload/restart — telemetry.ts's
@@ -757,7 +825,7 @@ export function ChatScreen({
       // compatibility layer for the existing live Usage Stats display; this
       // is the new Phase 7 source of truth. Fire-and-forget: telemetry
       // must never block or fail the chat response the user already has.
-      recordExecution({
+      if (!answerTelemetry) recordExecution({
         modelId: finalStats.modelId,
         taskType: finalStats.taskType,
         adaptiveRoutingUsed: finalStats.adaptiveRoutingUsed ?? false,
@@ -1065,9 +1133,20 @@ export function ChatScreen({
                   </>
                 )}
 
+                {item.notice ? (
+                  <Text style={[styles.reasoningText, { color: colors.text.dim, borderLeftColor: colors.border.default }]}>{item.notice}</Text>
+                ) : null}
+                {item.errorText ? (
+                  <Text style={[styles.reasoningText, { color: colors.text.accentAmber, borderLeftColor: colors.border.default }]}>{item.errorText}</Text>
+                ) : null}
+
                 {item.citations && item.citations.length > 0 && (
                   <SourceFootnotes citations={item.citations} />
                 )}
+
+                {item.safety ? (
+                  <SafetyNote emergencyLine={t("chatScreen.safetyEmergencyLine")} color={colors.text.dim} borderColor={colors.border.default} />
+                ) : null}
 
                 {item.stopped && (
                   <View style={[styles.stoppedBadge, { backgroundColor: colors.amber.bgSubtle, borderColor: colors.amber.border }]}>
