@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AnswerEvent, AnswerReceipt, AnswerResult, SourceChunk } from "../../routing/events";
-import { answerBridge, bridgeActive, finalizeBridge, initialBridge, showsSafetyNote, type BridgeState } from "./answerBridge";
+import { answerBridge, bridgeActive, finalizeBridge, initialBridge, listedSources, showsSafetyNote, type BridgeState } from "./answerBridge";
 
 const receipt = (over: Partial<AnswerReceipt> = {}): AnswerReceipt => ({
   modelId: "qwen3-4b", modelLabel: "Qwen3 4B", tokens: 3, tokPerSec: 10, ttftMs: 100, totalMs: 400, reasonCodes: ["route:lookup"], ...over,
@@ -131,7 +131,7 @@ describe("finalizeBridge", () => {
     expect(s.sources.map((c) => c.chunkId)).toEqual(["1"]);
   });
 
-  it("a declined answer keeps the shown sources when the result has none", () => {
+  it("sources = the result's kept ones; a declined answer still lists the shown ones", () => {
     const s0 = fold([
       { type: "sources", answerId: A, tier: "fast", sources: [src("1")] },
       { type: "warning", answerId: A, code: "weak_sources", message: "No source.", declined: true },
@@ -139,7 +139,10 @@ describe("finalizeBridge", () => {
     ]);
     const s = finalizeBridge(s0, result({ tier: "fast", text: "", sources: [] }));
     expect(s).toMatchObject({ text: "", declined: true, notice: "No source." });
-    expect(s.sources).toHaveLength(1);
+    expect(s.sources).toEqual([]);
+    expect(s.shownSources!.map((c) => c.chunkId)).toEqual(["1"]);
+    expect(listedSources(s).map((c) => c.chunkId)).toEqual(["1"]);
+    expect(listedSources(finalizeBridge(s0, result({ sources: [src("2")] }))).map((c) => c.chunkId)).toEqual(["2"]);
   });
 
   it("ignores another answer's result", () => {
