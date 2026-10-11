@@ -41,3 +41,12 @@ describe("ChatScreen wiring", () => {
     expect(src).toMatch(/\{item\.safety \? \(\s*<SafetyNote /);
   });
 });
+
+describe("emergencyLineFor", () => {
+  it("en/pt lines, English fallback", async () => {
+    const { emergencyLineFor } = await import("./SafetyNote");
+    expect(emergencyLineFor("pt-BR")).toMatch(/^Não substitui/);
+    expect(emergencyLineFor("en")).toMatch(/^Not a substitute/);
+    expect(emergencyLineFor("es")).toMatch(/^Not a substitute/);
+  });
+});

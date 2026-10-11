@@ -23,3 +23,12 @@ const styles = StyleSheet.create({
   line: { fontSize: 13, fontWeight: "600" },
   caveat: { fontSize: 12, opacity: 0.8 },
 });
+
+/** The emergency-services line, by UI language (kept here so the shared locale files stay as in the claim build). */
+const EMERGENCY_LINE: Record<string, string> = {
+  en: "Not a substitute for emergency services. In an emergency, call your local emergency number.",
+  pt: "Não substitui os serviços de emergência. Numa emergência, ligue para o número de emergência local.",
+};
+export function emergencyLineFor(language: string | undefined): string {
+  return EMERGENCY_LINE[(language ?? "en").slice(0, 2)] ?? EMERGENCY_LINE.en;
+}

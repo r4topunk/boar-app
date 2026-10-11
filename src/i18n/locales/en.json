@@ -348,7 +348,6 @@
     },
     "roleYou": "You",
     "roleAssistant": "BOAR",
-    "safetyEmergencyLine": "Not a substitute for emergency services. In an emergency, call your local emergency number.",
     "stoppedByUser": "Stopped by user",
     "deepResearchBanner": "Mixture of agents: decompose ➔ local embeddings ➔ synthesis",
     "copyResponse": "Copy response",

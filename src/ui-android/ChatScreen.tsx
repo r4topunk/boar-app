@@ -45,8 +45,8 @@ import {
   getDeepResearchMode,
   getVoiceInputEnabled,
   getAdaptiveRoutingEnabled,
-  getLegacyChatPipeline,
 } from "../models/settings";
+import { getLegacyChatPipeline } from "./chat/legacyPipeline";
 import { runDeepResearch, ResearchProgress } from "../services/orchestrator";
 import { runAdaptiveChat } from "../services/adaptiveChat";
 import { answer as engineAnswer } from "../routing/answerService";
@@ -54,7 +54,7 @@ import type { AnswerHandle } from "../routing/events";
 import { chatQueryStats, runChatAnswer, VERBATIM_MESSAGE_COUNT } from "./chat/runChatAnswer";
 import { loadChatAnswerContext } from "./chat/chatContext";
 import { listedSources, showsSafetyNote, type BridgeState } from "./chat/answerBridge";
-import { SafetyNote } from "./components/SafetyNote";
+import { emergencyLineFor, SafetyNote } from "./components/SafetyNote";
 import { getPersonality, PersonalityId, PERSONALITIES } from "../constants/personalities";
 import {
   createSession,
@@ -1147,7 +1147,7 @@ export function ChatScreen({
                 )}
 
                 {item.safety ? (
-                  <SafetyNote emergencyLine={t("chatScreen.safetyEmergencyLine")} color={colors.text.dim} borderColor={colors.border.default} />
+                  <SafetyNote emergencyLine={emergencyLineFor(i18n.language)} color={colors.text.dim} borderColor={colors.border.default} />
                 ) : null}
 
                 {item.stopped && (

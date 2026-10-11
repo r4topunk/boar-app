@@ -52,8 +52,6 @@ interface Settings {
   shareDeviceId?: string;
   /** The menu's live line (RAM, storage, last speed). On unless turned off in Settings. */
   showLiveStats?: boolean;
-  /** Dev builds only: the chat runs the legacy runAdaptiveChat path instead of answerService (off by default). */
-  legacyChatPipeline?: boolean;
 }
 
 export interface MemorySettings {
@@ -469,24 +467,6 @@ export async function setAdaptiveRoutingEnabled(enabled: boolean): Promise<void>
   return serialized(async () => {
     const s = await readSettings();
     s.adaptiveRoutingEnabled = enabled;
-    await writeSettings(s);
-  });
-}
-
-/**
- * The chat's answer pipeline: answerService (routing/answer.ts, the measured engine path) unless a development build
- * turned on the legacy runAdaptiveChat path. Release builds always use answerService, whatever the file says.
- */
-export async function getLegacyChatPipeline(isDev: boolean = typeof __DEV__ !== "undefined" && __DEV__): Promise<boolean> {
-  if (!isDev) return false;
-  const s = await readSettings();
-  return s.legacyChatPipeline === true;
-}
-
-export async function setLegacyChatPipeline(enabled: boolean): Promise<void> {
-  return serialized(async () => {
-    const s = await readSettings();
-    s.legacyChatPipeline = enabled;
     await writeSettings(s);
   });
 }

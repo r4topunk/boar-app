@@ -348,7 +348,6 @@
     },
     "roleYou": "Você",
     "roleAssistant": "BOAR",
-    "safetyEmergencyLine": "Não substitui os serviços de emergência. Numa emergência, ligue para o número de emergência local.",
     "stoppedByUser": "Interrompido pelo usuário",
     "deepResearchBanner": "Mistura de agentes: decompor ➔ embeddings locais ➔ sintetizar",
     "copyResponse": "Copiar resposta",
