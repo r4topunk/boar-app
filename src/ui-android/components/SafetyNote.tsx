@@ -1,0 +1,25 @@
+/**
+ * The note under a health, first-aid or safety answer (answerBridge.showsSafetyNote): the emergency-services line and
+ * the review caveat. The caveat is shown verbatim, in every language: the cards' texts were reviewed by AI, not by a
+ * clinician.
+ */
+import React from "react";
+import { StyleSheet, View } from "react-native";
+import { Text } from "./AppText";
+
+export const SAFETY_CAVEAT = "AI-reviewed, not clinically reviewed";
+
+export function SafetyNote({ emergencyLine, color, borderColor }: { emergencyLine: string; color?: string; borderColor?: string }) {
+  return (
+    <View style={[styles.note, borderColor ? { borderColor } : null]} accessibilityLabel={`${emergencyLine}. ${SAFETY_CAVEAT}.`}>
+      <Text style={[styles.line, color ? { color } : null]}>{emergencyLine}</Text>
+      <Text style={[styles.caveat, color ? { color } : null]}>{SAFETY_CAVEAT}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  note: { marginTop: 8, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, gap: 2 },
+  line: { fontSize: 13, fontWeight: "600" },
+  caveat: { fontSize: 12, opacity: 0.8 },
+});
