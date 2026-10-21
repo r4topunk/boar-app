@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    jacoco
 }
 
 android {
@@ -63,6 +64,7 @@ android {
         create("devtest") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".devtest"
+            enableAndroidTestCoverage = true // QA only (local): JaCoCo line coverage of the device test runs
             versionNameSuffix = "-devtest"
             matchingFallbacks += listOf("debug")
         }
@@ -118,8 +120,24 @@ dependencies {
     // On-device checks (the PIN, its Keystore key, the sealed database, the PIN screens), run with adb am instrument.
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
+    // Compose ui-test brings espresso-core 3.5.0, which calls InputManager.getInstance (gone on Android 16+): every
+    // device test failed on a Pixel 8a on Android 17 (Oct 21). 3.7.0 with androidx.test 1.7.0 does not.
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    androidTestImplementation("androidx.test:core:1.7.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
     "devtestImplementation"(libs.compose.ui.test.manifest)
+}
+
+// QA only (local): line coverage of the app module from the device test runs' .ec files (review/android-qa/devtests).
+tasks.register<JacocoReport>("qaCoverageReport") {
+    val ec = providers.gradleProperty("qa.ecDir").orElse("/Users/r4to/Script/boar/review/android-qa/devtests")
+    executionData.setFrom(fileTree(ec) { include("*.ec") })
+    classDirectories.setFrom(fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/devtest")) {
+        exclude("**/R.class", "**/R$*.class", "**/BuildConfig.*", "**/*ComposableSingletons*")
+    })
+    sourceDirectories.setFrom("src/main/java")
+    reports { csv.required.set(true); html.required.set(true); xml.required.set(false) }
 }
