@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -75,28 +77,42 @@ fun MarkdownMessage(content: String, streaming: Boolean, modifier: Modifier = Mo
     val type = Boar.type
     SelectionContainer {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (block in parseBlocks(content)) when (block) {
+            val blocks = remember(content) { parseBlocks(content) }
+            for ((bi, block) in blocks.withIndex()) key(bi) { when (block) {
                 is MdBlock.Code -> Column(
                     Modifier.fillMaxWidth().background(c.bgBlack, RoundedCornerShape(8.dp)).border(1.dp, c.borderDefault, RoundedCornerShape(8.dp)).padding(10.dp),
                 ) {
                     Text(block.language.uppercase(), style = type["mono.xs"], color = c.textMuted)
                     Text(block.code, style = type["mono.sm"].copy(fontFamily = FontFamily.Monospace), color = c.textPrimary)
                 }
-                is MdBlock.Text -> for (line in block.content.split("\n")) {
-                    val t = line.trim()
-                    when {
-                        t.startsWith("### ") -> Text(t.drop(4), style = type.titleSm, color = c.textAccentCyan, modifier = Modifier.padding(top = 4.dp))
-                        t.startsWith("## ") -> Text(t.drop(3), style = type.title, color = c.textHeading, modifier = Modifier.padding(top = 6.dp))
-                        t.startsWith("# ") -> Text(t.drop(2), style = type.titleLg, color = c.textHeading, modifier = Modifier.padding(top = 8.dp))
-                        t.startsWith("- ") || t.startsWith("* ") -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("•", style = type.body, color = c.textAccentEmerald, fontWeight = FontWeight.ExtraBold)
-                            Text(inline(t.drop(2)), style = type.bodyLg, color = c.textPrimary)
-                        }
-                        else -> Text(inline(line), style = type.bodyLg, color = c.textPrimary)
-                    }
-                }
-            }
+                // One composable per paragraph: while an answer streams only the last paragraph changes, so the finished ones
+                // skip recomposition instead of being parsed and laid out again on every token (51 % janky frames late in a
+                // 1,000-token answer on a Pixel 8a, Oct 21). Same lines as before: the blank line between paragraphs leads
+                // each paragraph after the first.
+                is MdBlock.Text -> { val paras = block.content.split("\n\n"); for ((pi, p) in paras.withIndex()) key(pi) { MdParagraph(p, leadingBlank = pi > 0) } }
+            } }
             if (streaming) Box(Modifier.padding(top = 2.dp).size(8.dp, 16.dp).background(c.emerald400))
+        }
+    }
+}
+
+/** A paragraph's lines, emitted straight into MarkdownMessage's Column (no layout of its own, so spacing is unchanged). */
+@Composable
+private fun MdParagraph(text: String, leadingBlank: Boolean) {
+    val c = Boar.colors
+    val type = Boar.type
+    if (leadingBlank) Text(inline(""), style = type.bodyLg, color = c.textPrimary)
+    for (line in text.split("\n")) {
+        val t = line.trim()
+        when {
+            t.startsWith("### ") -> Text(t.drop(4), style = type.titleSm, color = c.textAccentCyan, modifier = Modifier.padding(top = 4.dp))
+            t.startsWith("## ") -> Text(t.drop(3), style = type.title, color = c.textHeading, modifier = Modifier.padding(top = 6.dp))
+            t.startsWith("# ") -> Text(t.drop(2), style = type.titleLg, color = c.textHeading, modifier = Modifier.padding(top = 8.dp))
+            t.startsWith("- ") || t.startsWith("* ") -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("•", style = type.body, color = c.textAccentEmerald, fontWeight = FontWeight.ExtraBold)
+                Text(inline(t.drop(2)), style = type.bodyLg, color = c.textPrimary)
+            }
+            else -> Text(inline(line), style = type.bodyLg, color = c.textPrimary)
         }
     }
 }

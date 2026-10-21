@@ -512,6 +512,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             // Saved as it's written, marked interrupted until it ends: if Android closes BOAR mid-answer (Xiaomi did 10-35 s
             // after leaving, Oct 19), the chat reopens with what was written and the note, not an empty bubble.
             var savedAt = 0L
+            var emittedAt = 0L
             fun savePartial(force: Boolean = false) {
                 val now = System.nanoTime()
                 if (!force && now - savedAt < PARTIAL_SAVE_NS) return
@@ -528,7 +529,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 if (firstAt == 0L) { firstAt = System.nanoTime(); android.util.Log.i("BOARQA", "answer.first") }
                 text.append(piece)
                 savePartial()
-                val elapsed = (System.nanoTime() - firstAt) / 1e9
+                // At most UI_EMIT_NS apart: each state update re-renders the answer, and a fast model writes faster than
+                // the screen needs. The final update after the answer shows whatever came after the last one.
+                val now = System.nanoTime()
+                if (now - emittedAt < UI_EMIT_NS) return
+                emittedAt = now
+                val elapsed = (now - firstAt) / 1e9
                 _state.update { s ->
                     s.copy(activity = Activity.Generating, liveTokPerSec = if (elapsed > 0.5) tokens / elapsed else s.liveTokPerSec,
                         messages = s.messages.map { if (it.id == answerId) it.copy(text = text.toString()) else it })
@@ -778,6 +784,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         const val VERBATIM_MESSAGE_COUNT = 6
         /** How often an answer being written is saved (savePartial). */
         const val PARTIAL_SAVE_NS = 3_000_000_000L
+        /** About 30 updates a second while an answer streams. */
+        const val UI_EMIT_NS = 33_000_000L
         /** Close BOAR waits this long for a stopped answer to save what it wrote. */
         const val CLOSE_WAIT_MS = 15_000L
 
