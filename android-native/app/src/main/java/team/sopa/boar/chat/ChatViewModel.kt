@@ -526,6 +526,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             fun onPiece(piece: String) {
                 tokens++
                 if (tokens == 100) android.util.Log.i("BOARQA", "answer.t100") // QA marker (local perf build)
+                if (tokens == 400) android.util.Log.i("BOARQA", "answer.t400")
                 if (firstAt == 0L) { firstAt = System.nanoTime(); android.util.Log.i("BOARQA", "answer.first") }
                 text.append(piece)
                 savePartial()
