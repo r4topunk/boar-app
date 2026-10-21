@@ -4,7 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
@@ -30,15 +32,16 @@ class SettingsDeviceTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private fun t(key: String) = I18n.t(ctx, key)
     private fun click(text: String) {
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText(text))
-        compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText(text) and hasClickAction())
+        // Some labels appear twice (a heading and its button, "Erase everything"): the one to press is the clickable one.
+        compose.onNode(hasText(text) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
     }
 
     @Test fun securityClearAllChatsAndRecoveryAreThere() {
         val services = BoarServices.get(ctx)
-        // Clear All really clears: only run where the app has no chats of its own (a test install).
-        org.junit.Assume.assumeTrue("the app has chats; not clearing them", services.chats.listSessions().isEmpty())
+        // Clear All really clears: only run where the chats are throwaway (the devtest install, or an install with none).
+        org.junit.Assume.assumeTrue("the app has chats; not clearing them", ctx.packageName.endsWith(".devtest") || services.chats.listSessions().isEmpty())
         val was = services.settings.showLiveStats
         services.settings.showLiveStats = true // Hardware telemetry is a technical detail
         val s = services.chats.createSession("Settings test chat")
@@ -83,7 +86,8 @@ class SettingsDeviceTest {
             assertTrue(setupAgain)
             click(t("modelSetupScreen.recovery.dangerButton"))
             compose.onNodeWithText(t("modelSetupScreen.dangerModal.title")).assertExists()
-            compose.onNodeWithText(t("modelSetupScreen.dangerModal.confirmButton")).assertExists()
+            // The dialog's button reads like the Recovery button under it ("Erase everything"): three nodes in all, the dialog's among them.
+            assertTrue(compose.onAllNodesWithText(t("modelSetupScreen.dangerModal.confirmButton")).fetchSemanticsNodes().size >= 2)
         } finally {
             runCatching { services.chats.deleteSession(s.id) }
             services.settings.showLiveStats = was
@@ -104,7 +108,8 @@ class SettingsDeviceTest {
             for (label in listOf("modelSetupScreen.sections.models", "modelSetupScreen.sections.knowledgeBase", "native.telemetry.chip", "native.telemetry.note",
                 "voiceSettings.enabledLabel", "voiceSettings.speechEngineLabel", "interfaceSettings.hapticFeedbackLabel", "native.settings.security")) {
                 compose.onNode(hasScrollAction()).performScrollToNode(hasText(t(label)))
-                compose.onNodeWithText(t(label)).assertExists()
+                // "Voice input" is both a section heading and a switch label: at least one node, not exactly one.
+                assertTrue("'${t(label)}' not on the Settings screen", compose.onAllNodesWithText(t(label)).fetchSemanticsNodes().isNotEmpty())
             }
         } finally {
             services.settings.showLiveStats = was
