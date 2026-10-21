@@ -66,6 +66,14 @@ android {
             versionNameSuffix = "-devtest"
             matchingFallbacks += listOf("debug")
         }
+        // QA only (local, not upstream): the release code, debug-signed, profileable from the shell, beside every other install.
+        create("perf") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".perf"
+            versionNameSuffix = "-perf"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")

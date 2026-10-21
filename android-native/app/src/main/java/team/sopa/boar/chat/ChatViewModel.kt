@@ -491,6 +491,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 turns = HistoryBudget.budget(prior.takeLast(VERBATIM_MESSAGE_COUNT).map { ConversationTurn(it.role, if (it.role == "assistant") AnswerText.stripThinking(it.text) else it.text) }),
             )
             val startAt = System.nanoTime()
+            android.util.Log.i("BOARQA", "answer.start") // QA marker (local perf build)
             var metrics: GenerationMetrics? = null
             var retrievalMs: Double? = null
             val text = StringBuilder()
@@ -523,7 +524,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             savePartial(force = true)
             fun onPiece(piece: String) {
                 tokens++
-                if (firstAt == 0L) firstAt = System.nanoTime()
+                if (tokens == 100) android.util.Log.i("BOARQA", "answer.t100") // QA marker (local perf build)
+                if (firstAt == 0L) { firstAt = System.nanoTime(); android.util.Log.i("BOARQA", "answer.first") }
                 text.append(piece)
                 savePartial()
                 val elapsed = (System.nanoTime() - firstAt) / 1e9
@@ -534,6 +536,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 val session = services.activeSession()
+                android.util.Log.i("BOARQA", "answer.loaded")
                 // Read after the load: Auto fits the length to the context the model was opened with.
                 val budget = (limit ?: settings.answerTokens(services.host.openedContext)).let {
                     // A thank-you or greeting: Succinct's length in any style. Not the router's 128: a model that thinks first
@@ -610,6 +613,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.update { it.copy(error = e.message ?: e.toString()) }
             }
+            android.util.Log.i("BOARQA", "answer.done tokens=$tokens stopped=$stopped chars=${text.length}")
             if (!stopped && text.isNotEmpty()) team.sopa.boar.app.Haptics.finished(getApplication())
             _state.update { s ->
                 s.copy(answeringId = null, answeringModel = null, activity = null, stopping = false,
