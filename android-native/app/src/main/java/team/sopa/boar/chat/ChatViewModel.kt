@@ -587,12 +587,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 limited = budget
                 // Small talk never starts a Deep Research or the router (AnswerPath): "hi" took minutes on a big model.
-                // My files answers through the plain pipeline only: Deep Research's and the router's write-ups have no
-                // files-only prompt or not-found line, so they could answer from memory. A recap of this chat still runs.
+                // My files: the router steps aside (its write-up has no files-only prompt or not-found line, so it could answer
+                // from memory); Deep Research runs with filesOnly (files-only sub-answers and write-up, the fixed line when
+                // nothing is found). A recap of this chat still runs.
                 val way = team.sopa.boar.engine.routing.AnswerPath.of(_state.value.deepResearch, aboutConversation(q, history, conversation),
                     settings.adaptiveRoutingEnabled, team.sopa.boar.engine.routing.ShortAnswer.isSmallTalk(q)).let {
-                        if (filesOnly && (it == team.sopa.boar.engine.routing.AnswerPath.RESEARCH || it == team.sopa.boar.engine.routing.AnswerPath.ADAPTIVE))
-                            team.sopa.boar.engine.routing.AnswerPath.PIPELINE else it
+                        if (filesOnly && it == team.sopa.boar.engine.routing.AnswerPath.ADAPTIVE) team.sopa.boar.engine.routing.AnswerPath.PIPELINE else it
                     }
                 if (stopRequested) {
                     // Stop pressed while the model loaded: the load can't be interrupted, the answer can be skipped.
@@ -608,8 +608,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         shouldStop = { stopRequested },
                         previousAnswer = lastAnswer?.text?.let(AnswerText::stripThinking),
                         conversation = conversation,
+                        filesOnly = filesOnly && research,
+                        notFoundText = notFoundLine,
                     )
                     sources = r.citations
+                    notFound = r.notFound
                     // Written from the last answer: its numbers [n] are that answer's sources.
                     if (r.fromPreviousAnswer) reusedSources = lastAnswer?.sources
                     timedOut = r.timedOut

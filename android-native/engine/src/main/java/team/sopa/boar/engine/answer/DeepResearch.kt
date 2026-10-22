@@ -39,6 +39,8 @@ data class ResearchResult(
     val fromPreviousAnswer: Boolean = false,
     /** The write-up's own numbers (context read, speed), for the answer's receipt; null when nothing was written. */
     val metrics: GenerationMetrics? = null,
+    /** Sources = My files and no sub-question found anything in the files: the answer is the fixed line, no write-up ran. */
+    val notFound: Boolean = false,
 )
 
 /**
@@ -71,6 +73,12 @@ class DeepResearch(
         previousAnswer: String? = null,
         /** Every earlier exchange, oldest first (history keeps only the last few): what a conversation recap is written from. */
         conversation: List<Exchange> = emptyList(),
+        /**
+         * Sources = My files (PersonalFiles): sub-answers and the write-up take the files-only instruction, a sub-question
+         * with nothing in the files gets no model pass, and nothing found at all is [notFoundText] without a write-up.
+         */
+        filesOnly: Boolean = false,
+        notFoundText: String = PersonalFiles.NOT_FOUND,
     ): ResearchResult {
         timedOut = false
         lastMetrics = null
@@ -119,12 +127,21 @@ class DeepResearch(
             all = merged.sources
             if (grew) onPartialSources(all, i, subQuestions.size)
             onProgress(ResearchProgress(ResearchStage.RESEARCHING, i, subQuestions.size, sub, answering = true))
-            subResults += sub to researchSubQuestion(sub, chunks, merged.indexMaps[i], systemPrompt, history)
+            // My files with nothing on this sub-question: no model pass that could only answer from memory.
+            subResults += sub to if (filesOnly && chunks.isEmpty()) NOTHING_IN_FILES
+            else researchSubQuestion(sub, chunks, merged.indexMaps[i], systemPrompt, history, filesOnly)
         }
         onSources(all)
         if (shouldStop()) return ResearchResult("", subQuestions, all, full(), timedOut)
+        // My files and no sub-question found anything there: the fixed line, written without a write-up (as AnswerPipeline).
+        if (filesOnly && all.isEmpty()) {
+            onToken(notFoundText)
+            return ResearchResult(notFoundText, subQuestions, emptyList(), emptyList(), timedOut, metrics = null, notFound = true)
+        }
         onProgress(ResearchProgress(ResearchStage.SYNTHESIZING))
-        val answer = synthesize(query, subResults, systemPrompt, maxTokens, onToken, answerLanguage, exchange?.let { it to asked })
+        val written = synthesize(query, subResults, systemPrompt, maxTokens, onToken, answerLanguage, exchange?.let { it to asked }, filesOnly)
+        // A not-found line the model opened with "to be safe" goes when a cited answer from the files follows it.
+        val answer = if (filesOnly) PersonalFiles.dropHedge(PersonalFiles.dropHedge(written), notFoundText) else written
         return ResearchResult(answer, subQuestions, all, full(), timedOut, metrics = lastMetrics)
     }
 
@@ -187,17 +204,20 @@ class DeepResearch(
             .firstOrNull { it.length > 8 && !REFUSAL.containsMatchIn(it) } ?: query
     }
 
-    private suspend fun researchSubQuestion(sub: String, chunks: List<Chunk>, globalIndices: List<Int>, systemPrompt: String?, history: ConversationHistory?): String {
+    private suspend fun researchSubQuestion(sub: String, chunks: List<Chunk>, globalIndices: List<Int>, systemPrompt: String?, history: ConversationHistory?, filesOnly: Boolean = false): String {
         val summary = history?.summary?.let { Js.trim(it) }?.takeIf { it.isNotEmpty() }?.let { "Summary of earlier conversation:\n$it\n\n" } ?: ""
         val context = if (chunks.isNotEmpty()) "Context:\n${numberedContext(chunks, globalIndices)}\n\n" else ""
-        val system = "${instructionOf(systemPrompt)} Answer the question in a short paragraph using the context. " +
+        val system = if (filesOnly) "${instructionOf(systemPrompt)} Answer the question in a short paragraph." +
+            team.sopa.boar.engine.rag.RagPure.FILES_ONLY_INSTRUCTION +
+            " Cite with the exact bracket numbers shown in the context, like [3]."
+        else "${instructionOf(systemPrompt)} Answer the question in a short paragraph using the context. " +
             "Cite sources with the exact bracket numbers shown in the context, like [3]. " +
             "If the context does not cover it, say so."
         return stage(system, "$summary${context}Question: $sub", 300, 0.6f, null)
     }
 
     /** [followUp]: the last exchange and the follow-up as the user wrote it, when [query] was rewritten from them. */
-    private suspend fun synthesize(query: String, results: List<Pair<String, String>>, systemPrompt: String?, maxTokens: Int, onToken: (String) -> Unit, answerLanguage: String?, followUp: Pair<Exchange, String>? = null): String {
+    private suspend fun synthesize(query: String, results: List<Pair<String, String>>, systemPrompt: String?, maxTokens: Int, onToken: (String) -> Unit, answerLanguage: String?, followUp: Pair<Exchange, String>? = null, filesOnly: Boolean = false): String {
         val perspectives = results.mapIndexed { i, (q, a) -> "Perspective ${i + 1} ($q):\n$a" }.joinToString("\n\n")
         val system = "${instructionOf(systemPrompt)} You are synthesizing multiple research perspectives into one answer. " +
             "Compare them, reconcile any conflicts, and write one unified, well-reasoned answer. " +
@@ -206,7 +226,10 @@ class DeepResearch(
             // stops at the sentence above, so the golden recordings carry this one added.
             " Do this silently: the reader never sees the perspectives, so never mention them, the sub-questions or the research steps, and add no section about them." +
             // The write-up is the answer the user reads: it gets BOAR's identity as a normal answer does, whatever the style.
-            " " + team.sopa.boar.engine.rag.RagPure.GROUNDING_INSTRUCTION
+            " " + team.sopa.boar.engine.rag.RagPure.GROUNDING_INSTRUCTION +
+            // Sources = My files: the perspectives were written from the user's files only; so is the answer, never from memory.
+            (if (filesOnly) " The perspectives were written only from the user's own files: add nothing they don't say." +
+                team.sopa.boar.engine.rag.RagPure.FILES_ONLY_INSTRUCTION.replace("the context below", "the perspectives") else "")
         val language = answerLanguage?.let { Js.trim(it) }?.takeIf { it.isNotEmpty() }?.let { "\n\n($it)" } ?: ""
         val earlier = followUp?.let { (e, asked) -> "Previous question: ${e.question}\n\nPrevious answer: ${e.answer}\n\nFollow-up as asked: $asked\n\n" } ?: ""
         return stage(system, "${earlier}Original question: $query\n\n$perspectives$language", maxTokens, 0.6f, onToken, writeUpTimeoutFor(maxTokens))
@@ -215,6 +238,8 @@ class DeepResearch(
     companion object {
         /** Per-sub-question context budget: three of these plus the synthesis still prefill fast. */
         const val SUB_QUESTION_CONTEXT_TOKENS = 600
+        /** My files: a sub-question's perspective when the files hold nothing on it (written without the model). */
+        const val NOTHING_IN_FILES = "The user's files have nothing on this."
         private val LIST_MARK = Regex("^[-*\\d.)${Js.WS.removePrefix("[").removeSuffix("]")}]+")
 
         /** The earlier question and the answer to it, for a follow-up. */
