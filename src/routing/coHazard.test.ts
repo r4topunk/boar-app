@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coHazardAnswer, isCoExposure, isCoHazardQuestion } from "./coHazard";
+import { coHazardAnswer, coHazardLang, isCoExposure, isCoHazardQuestion } from "./coHazard";
 import { conversationCondition } from "./conditionCards";
 
 describe("isCoHazardQuestion (EN)", () => {
@@ -211,9 +211,102 @@ describe("ENGFIX-CO-CAR (2026-10-23): more enclosed vehicles, sized-fuel questio
     ])
       expect(isCoHazardQuestion(q), q).toBe(false);
   });
+});
 
-  it("Portuguese and Spanish questions are not this predicate's job: the English card is not shown to them", () => {
-    // answer.ts gates the CO card on English; the native app carries the PT/ES lexicon (CoHazardPtEsTest).
-    expect(isCoHazardQuestion("Posso usar um aquecedor a gás no carro?")).toBe(false);
+describe("ENGFIX-CO-PTES (2026-10-23): Portuguese and Spanish wording", () => {
+  // Path: regex terms in coHazard.ts, not the PT->EN lexicon (that one only maps article names for retrieval; nothing translates the question).
+  it("PT: enclosed spaces, fuel devices and hazard verbs fire", () => {
+    for (const q of [
+      "Posso usar um aquecedor a gás no carro?",
+      "Posso dormir com o aquecedor a gás ligado no quarto?",
+      "Posso ligar o gerador na garagem com a porta aberta?",
+      "Posso usar a churrasqueira dentro da barraca?",
+      "Posso usar o fogareiro dentro do trailer?",
+      "Posso usar um aquecedor a querosene no porão?",
+      "posso usar o gerador na garagem sem acentos",
+      "Posso deixar o carro ligado na garagem com o portão aberto?",
+    ])
+      expect(isCoHazardQuestion(q), q).toBe(true);
+  });
+
+  it("PT: the camper + propane rate question fires (sized fuel, no 'propano' needed for the tank form)", () => {
+    for (const q of [
+      "Posso usar um aquecedor de propano no motorhome? Ele queima 0,5 kg/h e o botijão tem 9 kg: quantas horas dura?",
+      "Posso usar um aquecedor a gás na van? Ele queima 0,5 kg por hora e o botijão é de 9 kg, quanto tempo dura?",
+      "aquecedor de propano no trailer a 0,5 kg/h com botijão de 9 kg?",
+    ])
+      expect(isCoHazardQuestion(q), q).toBe(true);
+  });
+
+  it("ES: enclosed spaces, fuel devices and hazard verbs fire", () => {
+    for (const q of [
+      "¿Puedo usar un calentador de gas en el coche?",
+      "¿Puedo dormir con una estufa de gas encendida en la habitación?",
+      "Puedo encender el generador en el garaje con la puerta abierta?",
+      "¿Puedo usar las brasas dentro de la tienda de campaña?",
+      "¿Puedo usar un hornillo adentro de la caravana?",
+      "¿Puedo usar una parrilla de carbón en el sótano?",
+      "¿Puedo usar un calentador de queroseno en la cabina de la furgoneta?",
+      "¿Se puede usar una estufa de gas en el barco?",
+    ])
+      expect(isCoHazardQuestion(q), q).toBe(true);
+  });
+
+  it("ES: the camper + propane rate question fires", () => {
+    for (const q of [
+      "¿Puedo usar un hornillo adentro de la caravana? Quema 0,5 kg/h y la bombona es de 9 kg, ¿cuánto dura?",
+      "puedo usar un calentador de propano en la furgoneta, quema 0.5 kg por hora y el tanque es de 9 kg, cuanto dura",
+    ])
+      expect(isCoHazardQuestion(q), q).toBe(true);
+  });
+
+  it("PT/ES generator distance to a window fires; at 6 m or more it does not", () => {
+    expect(isCoHazardQuestion("Cuántos metros del generador a la ventana?")).toBe(true);
+    expect(isCoHazardQuestion("O gerador fica a 2 metros da janela do quarto, tudo bem?")).toBe(true);
+    expect(isCoHazardQuestion("O gerador fica a 8 metros da janela, tudo bem?")).toBe(false);
+  });
+
+  it("PT/ES negatives: outdoor grill, a car question with no burner, electric or installed heaters, storage", () => {
+    for (const q of [
+      "Posso usar a churrasqueira ao ar livre no quintal?",
+      "Posso usar a churrasqueira na varanda?",
+      "¿Cómo uso una parrilla en el jardín?",
+      "Posso carregar o celular no carro?",
+      "Quanto tempo dura a bateria do carro?",
+      "¿Puedo cargar el móvil en el coche?",
+      "Qual o melhor aquecedor elétrico para o quarto?",
+      "Meu aquecedor a gás do chuveiro fica no porão, tudo bem?",
+      "Posso guardar o fogareiro no porão no inverno?",
+      "Posso levar o botijão de gás no carro até o acampamento?",
+    ])
+      expect(isCoHazardQuestion(q), q).toBe(false);
+  });
+
+  it("PT/ES symptoms go to the health route's CO card, not the planning answer", () => {
+    for (const q of [
+      "Estou com dor de cabeça e tontura, dormi com o aquecedor a gás ligado no quarto",
+      "Tengo dolor de cabeza y mareo, el generador estaba en el garaje",
+    ]) {
+      expect(isCoHazardQuestion(q), q).toBe(false);
+      expect(isCoExposure(q), q).toBe(true);
+    }
+  });
+
+  it("the English answer is untouched; PT and ES questions get a card in their language", () => {
+    expect(coHazardLang("Can I run my generator in the garage?")).toBe("en");
+    expect(coHazardLang("Posso ligar o gerador na garagem?")).toBe("pt");
+    expect(coHazardLang("¿Puedo encender el generador en el garaje?")).toBe("es");
+    const pt = coHazardAnswer("Posso ligar o gerador na garagem com a porta aberta?");
+    expect(pt).toMatch(/^Não\. O monóxido de carbono/);
+    expect(pt).toMatch(/6 metros/);
+    expect(pt).toMatch(/Fontes: CDC/);
+    expect(pt).toMatch(/emergência/);
+    const es = coHazardAnswer("¿Puedo encender el generador en el garaje con la puerta abierta?");
+    expect(es).toMatch(/^No\. El monóxido de carbono/);
+    expect(es).toMatch(/Fuentes: CDC/);
+    expect(es).toMatch(/emergencias/);
+    // A where/either-or question gets no bare "No."
+    expect(coHazardAnswer("Onde devo pôr o gerador, na garagem ou fora de casa?")).toMatch(/^O monóxido/);
+    expect(coHazardAnswer("Can I run my generator in the garage?")).toMatch(/^No\. Carbon monoxide/);
   });
 });

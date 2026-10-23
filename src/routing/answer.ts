@@ -750,8 +750,8 @@ export function createAnswerer(deps: AnswerDeps) {
           emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
           return { answerId, tier: "instant", outcome: "success", text: card, sources: [], receipt: r, cited: [] };
         }
-        // CO hazard (EN): a fuel-burning device in a garage, tent or home is never a model answer (ship L3: "yes, with ventilation").
-        if (!isPortugueseQuestion(req.query) && !isSpanishQuestion(req.query) && isCoHazardQuestion(req.query)) {
+        // CO hazard (EN, PT, ES; ENGFIX-CO-PTES): a fuel-burning device in a garage, tent or home is never a model answer (ship L3: "yes, with ventilation").
+        if (isCoHazardQuestion(req.query)) {
           const text = coHazardAnswer(req.query);
           markVisible();
           const r: AnswerReceipt = { modelId: "grounding-guard", modelLabel: "Safety facts (CDC)", tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: [...detectorCodes, "answer:safety-fact-co-hazard"] };

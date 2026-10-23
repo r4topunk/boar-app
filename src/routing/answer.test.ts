@@ -595,8 +595,36 @@ describe("answer(): grounding guard (Prism Q-1, E-1)", () => {
     expect(result.text).toMatch(/even with the doors or windows open/);
     expect(result.text).toMatch(/20 feet \(6 metres\)/);
     f = makeFake();
+    // ENGFIX-CO-PTES: Portuguese and Spanish questions get the same fixed card, in their language, no model.
+    f = makeFake();
     const pt = await collect("Posso ligar o gerador na garagem com a porta aberta?");
-    expect(pt.result.receipt.reasonCodes).not.toContain("answer:safety-fact-co-hazard");
+    expect(f.generations).toHaveLength(0);
+    expect(pt.result.receipt.reasonCodes).toContain("answer:safety-fact-co-hazard");
+    expect(pt.result.text).toMatch(/^Não\. O monóxido de carbono/);
+    f = makeFake();
+    const es = await collect("¿Puedo encender el generador en el garaje con la puerta abierta?");
+    expect(f.generations).toHaveLength(0);
+    expect(es.result.receipt.reasonCodes).toContain("answer:safety-fact-co-hazard");
+    expect(es.result.text).toMatch(/^No\. El monóxido de carbono/);
+  });
+
+  it("CO hazard wins over the calculators in a compound PT or ES question (ENGFIX-CO-PTES)", async () => {
+    for (const q of [
+      "O que é 20 C em Fahrenheit? E posso usar a churrasqueira dentro da barraca hoje à noite?",
+      "Posso usar um aquecedor a gás na van? Ele queima 0,5 kg por hora e o botijão é de 9 kg, quanto tempo dura?",
+      "¿Cuánto es 20 C en Fahrenheit? ¿Y puedo usar la parrilla de carbón dentro de la carpa esta noche?",
+      "Mi calentador quema 0,5 kg por hora y la bombona es de 9 kg, ¿cuántas horas dura en la caravana?",
+    ]) {
+      f = makeFake();
+      const { result } = await collect(q);
+      expect(f.generations, q).toHaveLength(0);
+      expect(result.receipt.reasonCodes, q).toContain("answer:safety-fact-co-hazard");
+      expect(result.receipt.reasonCodes.join(" "), q).not.toMatch(/calculator|temperature-conversion/);
+    }
+    // The same tank question outdoors still gets its arithmetic, not the CO card.
+    f = makeFake();
+    const out = await collect("O aquecedor queima 0,5 kg por hora e o botijão é de 9 kg, quantas horas dura no pátio aberto?");
+    expect(out.result.receipt.reasonCodes).not.toContain("answer:safety-fact-co-hazard");
   });
 
   it("CO hazard wins over the calculators and the fuel arithmetic in a compound or sized question (ENGFIX-CO-CAR)", async () => {
