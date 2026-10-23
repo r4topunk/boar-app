@@ -38,6 +38,12 @@ const HEATER = re(
     `${B}mr\\.? heater${E}`,
   ].join("|")
 );
+/** ENGFIX-CO-CAR: a heater, stove or burner with a fuel tank or a fuel-per-hour rate ("my heater burns 0.5 kg per hour, 9 kg tank") is a
+ * fuel burner even when the message never says propane; an electric one has neither. */
+const TANKED = re(
+  `${B}(?:heaters?|stoves?|burners?)${E}.{0,80}${B}(?:tanks?|cylinders?|bottles?|canisters?|\\d+(?:[.,]\\d+)? ?(?:kg|lbs?|pounds?|gal|gallons?|l|litres?|liters?) ?(?:/|per|an|each|every) ?(?:h|hr|hour))${E}` +
+    `|${B}(?:tanks?|cylinders?|bottles?|canisters?)${E}.{0,80}${B}(?:heaters?|stoves?|burners?)${E}`
+);
 /** Follow-up (coordinator 2026-10-03): an installed appliance named in passing ("the furnace eats the battery") no longer vetoes the
  * whole message. Its name is removed before the heater test; only vented/direct-vent/flued/installed still veto. */
 const APPLIANCE = new RegExp(`${B}(?:water heaters?|furnaces?|boilers?)${E}`, "giu");
@@ -87,7 +93,7 @@ const RUNNING = re(`${B}(?:run|running|use|using|operate|operating|start|startin
 const SPACE = re(
   [
     `${B}indoors?${E}`,
-    `${B}(?:inside|in|into) (?:the |my |our |a |your |an |his |her |their )?(?:[\\p{L}-]+ ){0,2}(?:house|home|bedroom|living room|apartment|flat|cabin|room|tent|camper|garage|basement|shed|van|minivan|car|suv|truck|truck cab|vehicle|rv|caravan|trailer|motorhome|boat|yurt|hut|shelter|dorm|condo|workshop|barn|porch|sunroom|conservatory)${E}`,
+    `${B}(?:inside|in|into) (?:the |my |our |a |your |an |his |her |their )?(?:[\\p{L}-]+ ){0,4}(?:house|home|bedroom|living room|apartment|flat|cabin|room|tent|camper|garage|basement|shed|van|minivan|car|suv|truck|truck cab|vehicle|rv|caravan|trailer|motorhome|boat|sedan|hatchback|wagon|pickup|coupe|jeep|crossover|bus|minibus|sprinter|skoolie|cab|sleeper|yurt|hut|shelter|dorm|condo|workshop|barn|porch|sunroom|conservatory)${E}`,
     `${B}garages?${E}(?! (?:sale|band|door opener))`,
     `${B}carports?${E}`,
     `${B}on (?:the |my |our |a )?(?:enclosed |screened |screened-in |covered |closed-in )?(?:porch|sunroom|veranda)${E}`,
@@ -138,7 +144,7 @@ function hazardContext(query: string): boolean {
   if ((STORAGE.test(q) && !RUNNING.test(q)) || FICTION.test(q)) return false;
   const device =
     DEVICE.test(q) ||
-    (HEATER.test(q.replace(APPLIANCE, " ")) && !INSTALLED.test(q)) ||
+    ((HEATER.test(q.replace(APPLIANCE, " ")) || TANKED.test(q)) && !INSTALLED.test(q)) ||
     (PROPANE_STOVE.test(q) && SPACE.test(q.replace(KITCHEN, " ")));
   return device || (ENGINE.test(q) && /(?<![\p{L}\p{N}_])(?:garages?|carports?|shed|enclosed|basement|crawl ?space)(?![\p{L}\p{N}_])/iu.test(q));
 }

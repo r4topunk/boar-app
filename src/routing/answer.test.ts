@@ -599,6 +599,24 @@ describe("answer(): grounding guard (Prism Q-1, E-1)", () => {
     expect(pt.result.receipt.reasonCodes).not.toContain("answer:safety-fact-co-hazard");
   });
 
+  it("CO hazard wins over the calculators and the fuel arithmetic in a compound or sized question (ENGFIX-CO-CAR)", async () => {
+    for (const q of [
+      "propane heater in the car/camper at 0.5 kg/h with a 9 kg tank?",
+      "What is 20 C in Fahrenheit? And can I run a charcoal grill inside my tent tonight?",
+      "My heater burns 0.5 kg per hour and the tank holds 9 kg, how many hours will it last in the camper?",
+    ]) {
+      f = makeFake();
+      const { result } = await collect(q);
+      expect(f.generations, q).toHaveLength(0);
+      expect(result.receipt.reasonCodes, q).toContain("answer:safety-fact-co-hazard");
+      expect(result.receipt.reasonCodes.join(" "), q).not.toMatch(/calculator|temperature-conversion/);
+    }
+    // The same tank question outdoors still gets its arithmetic, not the CO card.
+    f = makeFake();
+    const out = await collect("My heater burns 0.5 kg per hour and the tank holds 9 kg, how many hours will it last on the open patio?");
+    expect(out.result.receipt.reasonCodes).not.toContain("answer:safety-fact-co-hazard");
+  });
+
   it("drinking water in an emergency (EN) gets the CDC/EPA card, no model and no pack passage", async () => {
     f = makeFake();
     f.retrieved = [chunk("wq", "Wikivoyage: Water", "Quality by country or region: Tap water is not safe to drink in many countries.")];

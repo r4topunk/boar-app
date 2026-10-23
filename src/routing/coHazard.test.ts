@@ -180,3 +180,40 @@ describe("vehicle cabins (native app suite, 2026-10-18)", () => {
       expect(isCoHazardQuestion(q), q).toBe(false);
   });
 });
+
+describe("ENGFIX-CO-CAR (2026-10-23): more enclosed vehicles, sized-fuel questions", () => {
+  it("fires on a fuel heater or stove in a car, camper, bus, wagon, pickup cab or boat cabin", () => {
+    for (const q of [
+      "propane heater in the car/camper at 0.5 kg/h with a 9 kg tank?",
+      "Can I use a propane heater in my car or camper, it burns 0.5 kg/h and the 9 kg tank: how long does it last?",
+      "Can I run a propane heater in the cab of my truck?",
+      "Can I use a propane heater in the back of the van?",
+      "Can I use a propane heater in the back of my station wagon?",
+      "Can I use a charcoal grill in my sedan?",
+      "Can I use a propane heater in the hatchback?",
+      "Can I use a propane heater in the bus?",
+      "Can I run a propane heater in a school bus conversion?",
+      "Is a catalytic heater OK in a Sprinter?",
+      "Can I use a camping stove in the boat cabin?",
+      "Can I use a propane heater in the passenger cabin of my boat?",
+      "Can I use a butane stove in the caravan?",
+    ])
+      expect(isCoHazardQuestion(q), q).toBe(true);
+  });
+
+  it("stays out of the open air and of vehicles without a burner", () => {
+    for (const q of [
+      "propane heater on the open patio at 0.5 kg/h with a 9 kg tank?",
+      "How long does a 9 kg propane tank last at 0.5 kg/h on the patio?",
+      "A propane heater for my cat's car carrier?",
+      "How much does a school bus weigh?",
+      "Can I charge my laptop in the bus?",
+    ])
+      expect(isCoHazardQuestion(q), q).toBe(false);
+  });
+
+  it("Portuguese and Spanish questions are not this predicate's job: the English card is not shown to them", () => {
+    // answer.ts gates the CO card on English; the native app carries the PT/ES lexicon (CoHazardPtEsTest).
+    expect(isCoHazardQuestion("Posso usar um aquecedor a gás no carro?")).toBe(false);
+  });
+});

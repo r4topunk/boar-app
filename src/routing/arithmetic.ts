@@ -18,7 +18,8 @@ export interface ArithmeticAnswer {
   value: number;
 }
 
-const NUM = String.raw`(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)`;
+// Starts only where a run of digits starts: unanchored, \d+ restarted at every digit of a long run (20,000 digits took ~4 s).
+const NUM = String.raw`(?<!\d)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)`;
 const num = (s: string) => Number(s.replace(/,/g, ""));
 
 /** Health, injury, medication or body words: never a calculator answer (the detector's call stands). */
