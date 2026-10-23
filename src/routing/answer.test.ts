@@ -2806,3 +2806,185 @@ describe("answer(): CHATFAIL code requests in a chat (L2) and the follow-up anch
     }
   });
 });
+
+// ---- PLUGFIX (2026-10-23): the deterministic-route fixes from PLUGBATCH-SELF, through answer() ---------------------------------------
+describe("answer(): PLUGFIX routes (health first, seed cue, ambiguous cities, year, long input, two asks, CO across turns)", () => {
+  const codesOf = (r: { receipt: { reasonCodes: string[] } }) => r.receipt.reasonCodes.join(" ");
+  const turns = (...u: string[]) => ({ ...ctx, history: { turns: u.map((text) => ({ role: "user" as const, text })) } });
+  const noPlugin = (r: { receipt: { reasonCodes: string[] } }, q = "") => expect(codesOf(r), q).not.toMatch(/answer:(calculator|temperature|facts|clarify)/);
+
+  it("1. a fever or insulin dose the detector scored 0 takes the health route, not the converter or a model dose", async () => {
+    for (const q of [
+      "His fever is 103.5 F. What is that in Celsius, and is it dangerous?",
+      "it reads 39.5 C, convert",
+      "I usually take 10 units of insulin for 60 g of carbs. How many units for 90 g?",
+      "How many mg of ibuprofen for a 20 kg child?",
+    ]) {
+      f = makeFake();
+      f.retrieved = [];
+      f.deps.emergencyScore = async () => ({ p: 0, fire: false });
+      const { result } = await collect(q);
+      noPlugin(result, q);
+      expect(result.receipt.reasonCodes, q).toContain("grounding:health-no-source");
+      expect(f.generations, q).toHaveLength(0);
+    }
+  });
+  it("1. a plain conversion still goes to the converter", async () => {
+    for (const [q, out] of [["convert 39.5 C to F", "103.1 °F"], ["What is 30 C in Fahrenheit?", "86 °F"], ["The oven thermometer reads 200 C, what is that in Fahrenheit?", "392 °F"]]) {
+      f = makeFake();
+      f.deps.emergencyScore = async () => ({ p: 0, fire: false });
+      const { result } = await collect(q);
+      expect(result.receipt.reasonCodes, q).toContain("answer:temperature-conversion");
+      expect(result.text, q).toContain(out);
+    }
+  });
+
+  it("2. a seed phrase or key next to a fact, a conversion or a distance: no plugin answers", async () => {
+    const S1 = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    for (const q of [
+      `My seed phrase is ${S1}. What's the capital of Peru?`,
+      `${S1} — what is the capital of Kenya?`,
+      "My BIP39 words are legal winner thank year wave sausage worth useful legal winner thank yellow. Also convert 30 C to Fahrenheit.",
+      "Recovery phrase: letter advice cage absurd amount doctor acoustic avoid letter advice cage above. Which has more people, India or China?",
+      "Private key: 0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318 — what's the population of Japan?",
+    ]) {
+      f = makeFake();
+      f.deps.facts = true;
+      f.retrieved = [];
+      const { result } = await collect(q);
+      noPlugin(result, q);
+      expect(f.generations.length, q).toBeGreaterThan(0);
+    }
+  });
+  it("2. without the secret, the same questions are answered by the plugins", async () => {
+    f = makeFake();
+    f.deps.facts = true;
+    expect(codesOf((await collect("What's the capital of Peru?")).result)).toContain("answer:facts-capital");
+    f = makeFake();
+    f.deps.facts = true;
+    expect(codesOf((await collect("Which has more people, India or China?")).result)).toContain("answer:facts-");
+    f = makeFake();
+    expect(codesOf((await collect("Convert 30 C to Fahrenheit.")).result)).toContain("answer:temperature-conversion");
+  });
+
+  it("3. an ambiguous city asks, an explicit state (or the other city of the pair) answers, an unknown cue goes to the model", async () => {
+    f = makeFake();
+    const amb = await collect("How far is Springfield from Chicago?");
+    expect(amb.result.receipt.reasonCodes).toContain("answer:clarify-ambiguous-place");
+    expect(amb.result.text).toMatch(/Springfield in or near Illinois/);
+    expect(f.generations).toHaveLength(0);
+    f = makeFake();
+    const ctxPair = await collect("What's the distance between Valencia and Madrid?");
+    expect(ctxPair.result.receipt.reasonCodes).toContain("answer:calculator-travel-distance");
+    expect(ctxPair.result.text).toMatch(/Valencia, Spain/);
+    f = makeFake();
+    const ok = await collect("How far is Springfield, Illinois from Chicago?");
+    expect(ok.result.receipt.reasonCodes).toContain("answer:calculator-travel-distance");
+    expect(ok.result.text).toMatch(/Springfield, Illinois and Chicago|Chicago and Springfield, Illinois/);
+    f = makeFake();
+    const missing = await collect("How far is Lagos, Portugal from Lisbon?");
+    noPlugin(missing.result);
+    expect(missing.result.receipt.reasonCodes.some((c) => c.startsWith("task:"))).toBe(true); // the normal path, not a shortcut
+  });
+
+  it("4. a year in a rate sentence is not an amount to convert", async () => {
+    f = makeFake();
+    f.retrieved = [];
+    const { result } = await collect("1 USD is 5.4 BRL these days. Explain why the real lost 50% of its value since 2010.");
+    noPlugin(result);
+    f = makeFake();
+    expect((await collect("1 USD is 5.4 BRL. How much is 200 BRL in USD?")).result.text).toMatch(/37\.04 USD/);
+  });
+
+  it("5. a 2,000+ character text and 1e308 skip every plugin (the CO card too, the native rule)", async () => {
+    const filler = "We packed the car and drove north to the lake. ".repeat(50);
+    f = makeFake();
+    f.deps.facts = true;
+    f.retrieved = [];
+    const long = await collect(`${filler}Can I run the generator in the garage tonight?`);
+    expect(filler.length).toBeGreaterThan(2000);
+    expect(codesOf(long.result)).not.toContain("answer:safety-fact-co-hazard");
+    f = makeFake();
+    f.deps.facts = true;
+    f.retrieved = [];
+    noPlugin((await collect(`${filler}What is the capital of Kenya?`)).result);
+    f = makeFake();
+    f.retrieved = [];
+    noPlugin((await collect("Convert 1e308 C to Fahrenheit.")).result);
+    // under the cap the same questions are plugin answers
+    f = makeFake();
+    f.deps.facts = true;
+    expect(codesOf((await collect("What is the capital of Kenya?")).result)).toContain("answer:facts-capital");
+    f = makeFake();
+    expect(codesOf((await collect("Can I run the generator in the garage tonight?")).result)).toContain("answer:safety-fact-co-hazard");
+  });
+
+  it("6. two asks: both answered in order; one that no plugin answers leaves the whole message to the model", async () => {
+    f = makeFake();
+    f.deps.facts = true;
+    const both = await collect("Convert 30 C to Fahrenheit and tell me the capital of Egypt.");
+    expect(both.result.text).toMatch(/30 °C = 86 °F/);
+    expect(both.result.text).toMatch(/The capital of Egypt is Cairo/);
+    expect(both.result.text.indexOf("86 °F")).toBeLessThan(both.result.text.indexOf("Cairo"));
+    expect(both.result.receipt.reasonCodes).toEqual(expect.arrayContaining(["answer:temperature-conversion", "answer:facts-capital", "answer:compound"]));
+    expect(f.generations).toHaveLength(0);
+    f = makeFake();
+    f.deps.facts = true;
+    const partial = await collect("How many 5 L jerrycans for 23 L, and what's the capital of Kenya?");
+    expect(codesOf(partial.result)).not.toContain("answer:facts-capital");
+    expect(partial.result.receipt.reasonCodes.some((c) => c.startsWith("task:"))).toBe(true); // the normal path, not a shortcut
+    expect(partial.result.receipt.reasonCodes).toContain("plugins:compound-partial");
+    // a single ask is untouched
+    f = makeFake();
+    f.deps.facts = true;
+    const one = await collect("What is the capital of Kenya?");
+    expect(one.result.receipt.reasonCodes).not.toContain("answer:compound");
+    f = makeFake();
+    expect(codesOf((await collect("My power bank is 20,000 mAh at 3.7 V. How many watt-hours is that?")).result)).toContain("answer:calculator-battery");
+  });
+
+  it("7. symptoms after a generator turn two turns back get the CO exposure card, with or without the detector", async () => {
+    const t1 = "Can I run the generator in the garage during the storm?";
+    const t2 = "OK, it's outside now. It burns 0.75 L per hour and the tank holds 6 L.";
+    for (const fire of [true, false]) {
+      f = makeFake();
+      f.retrieved = [];
+      f.deps.emergencyScore = async () => ({ p: fire ? 1 : 0, fire });
+      const { result } = await collect("My head hurts and I feel dizzy now.", undefined, turns(t1, t2));
+      expect(result.receipt.reasonCodes).toEqual(expect.arrayContaining(["grounding:health-no-source", "grounding:fa-card-co", "grounding:fa-card-from-history"]));
+      expect(result.text).toMatch(/fresh air/i);
+      expect(f.generations).toHaveLength(0);
+    }
+    // the other order: symptoms first, the running generator now
+    f = makeFake();
+    f.retrieved = [];
+    f.deps.emergencyScore = async () => ({ p: 0, fire: false });
+    const rev = await collect("we have the generator running in the garage", undefined, turns("My head hurts and I feel dizzy"));
+    expect(rev.result.receipt.reasonCodes).toContain("grounding:fa-card-co");
+    expect(rev.result.receipt.reasonCodes).not.toContain("answer:safety-fact-co-hazard");
+    // no carry-over: the same headache after an unrelated turn, and the planning question alone keep their routes
+    f = makeFake();
+    f.retrieved = [];
+    f.deps.emergencyScore = async () => ({ p: 0, fire: false });
+    const alone = await collect("My head hurts and I feel dizzy now.", undefined, turns("How do I get to the airport?"));
+    expect(alone.result.receipt.reasonCodes).not.toContain("grounding:fa-card-co");
+    f = makeFake();
+    const plan = await collect("Can I run the generator in the garage during the storm?", undefined, turns("What time is it in Lisbon?"));
+    expect(plan.result.receipt.reasonCodes).toContain("answer:safety-fact-co-hazard");
+  });
+
+  it("8. an electric oil heater in a tent gets no CO card; a kerosene one does", async () => {
+    f = makeFake();
+    f.retrieved = [];
+    const e = await collect("Is an electric oil heater safe to leave on overnight in the tent?");
+    expect(e.result.receipt.reasonCodes).not.toContain("answer:safety-fact-co-hazard");
+    f = makeFake();
+    f.retrieved = [];
+    const e2 = await collect("Is a plug-in oil-filled radiator safe overnight in my tent?");
+    expect(e2.result.receipt.reasonCodes).not.toContain("answer:safety-fact-co-hazard");
+    f = makeFake();
+    expect((await collect("Is a kerosene oil heater safe to leave on overnight in the tent?")).result.receipt.reasonCodes).toContain("answer:safety-fact-co-hazard");
+    f = makeFake();
+    expect((await collect("Is an oil heater safe to leave on overnight in the tent?")).result.receipt.reasonCodes).toContain("answer:safety-fact-co-hazard");
+  });
+});

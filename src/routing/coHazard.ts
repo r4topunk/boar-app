@@ -78,6 +78,11 @@ function statedFeet(q: string): number[] {
   return [...q.matchAll(/(\d+(?:\.\d+)?) ?(ft|feet|foot|m|metres|meters|metros|pies|pés)(?![\p{L}])/giu)].map((m) => (/^m/i.test(m[2]) ? Number(m[1]) * 3.28 : Number(m[1])));
 }
 
+/** Electric heaters: the word, a plug or cord, an oil-filled radiator, ceramic/infrared/halogen/fan elements. */
+const ELECTRIC = re(`${B}(?:electric(?:al|ally)?|plug(?:ged)?[- ]in|plugs? into|oil[- ]filled|ceramic|infrared|halogen|radiant panel|battery[- ]powered|usb|cordless|extension cord|power ?station)${E}`);
+/** A fuel the message names: it keeps a heater a burner even next to "electric" (electric start / ignition). */
+const FUEL_WORD = re(`${B}(?:propane|kerosene|paraffin|butane|lpg|gas|gasoline|petrol|diesel|charcoal|wood|pellets?|fuel|natural gas|methanol|alcohol)${E}`);
+
 /** Heating or warming a space with a fuel burner ("warm up the tent with a gas canister stove"). */
 const HEAT_SPACE = re(
   `${B}(?:heat|warm)(?:ing)?(?: up)? (?:the |my |our |a )?(?:[\\p{L}-]+ )?(?:tent|room|house|home|apartment|camper|van|cabin|shack|shelter|garage|basement|crawl ?space)${E}.{0,40}${B}(?:stoves?|ovens?|grills?|bbqs?|heaters?|burners?|lanterns?)${E}`
@@ -142,10 +147,13 @@ function hazardContextEn(query: string): boolean {
   }
   if (!SPACE.test(q)) return false;
   if ((STORAGE.test(q) && !RUNNING.test(q)) || FICTION.test(q)) return false;
+  // PLUGFIX co-12: "electric oil heater" is HEATER's "oil heater" with an electric word in front. An electric/plug-in/oil-filled heater is
+  // not a fuel burner unless the message also names a fuel ("electric-start propane heater", "electric ignition gas heater").
+  const electric = ELECTRIC.test(q) && !FUEL_WORD.test(q);
   const device =
     DEVICE.test(q) ||
-    ((HEATER.test(q.replace(APPLIANCE, " ")) || TANKED.test(q)) && !INSTALLED.test(q)) ||
-    (PROPANE_STOVE.test(q) && SPACE.test(q.replace(KITCHEN, " ")));
+    (!electric && (HEATER.test(q.replace(APPLIANCE, " ")) || TANKED.test(q)) && !INSTALLED.test(q)) ||
+    (!electric && PROPANE_STOVE.test(q) && SPACE.test(q.replace(KITCHEN, " ")));
   return device || (ENGINE.test(q) && /(?<![\p{L}\p{N}_])(?:garages?|carports?|shed|enclosed|basement|crawl ?space)(?![\p{L}\p{N}_])/iu.test(q));
 }
 
@@ -184,8 +192,10 @@ const BOAT = re(`${B}(?:boats?|cabin|below deck|yacht|cruiser)${E}`);
  * / "now grandma is short of breath"). Sonar: the immediately previous user turn only. */
 export function isCoExposureAcrossTurns(previousTurn: string, query: string): boolean {
   const q = query.replace(/[’‘]/g, "'"), p = previousTurn.replace(/[’‘]/g, "'");
-  if (!symptoms(q)) return false;
+  if (!symptoms(q) && !symptomsX(query)) return false;
   if (isCoExposure(previousTurn) || (CO_ALARM.test(p) && SOUNDING.test(p))) return true;
+  // PLUGFIX (PT/ES): the same carry-over with the Portuguese / Spanish "in use" and "planning" words.
+  if (hazardContextXx(previousTurn) && IN_USE_X.test(fold(previousTurn)) && !PLANNING_X.test(fold(previousTurn))) return true;
   // exposure2.1 (Sonar): the previous turn must say the device is in use; a planning, shopping or sizing question never
   // carries over ("what size generator for my garage workshop?" / "headache from stress").
   if (!IN_USE.test(p) || PLANNING.test(p)) return false;
@@ -197,6 +207,46 @@ const IN_USE = re(
 const PLANNING = re(
   `${B}(?:what size|which (?:size|one|model|brand)|how (?:big|much|many)|buy(?:ing)?|shopping|recommend\\w*|best (?:generator|heater|brand)|brand tips|planning to|thinking (?:of|about))${E}|(?:^|[.?!]\\s+)(?:can|could|may|should|shall) (?:i|we)${E}|${B}is it (?:ok|okay|safe|fine|alright|all right) to${E}`
 );
+
+/** PLUGFIX (PT/ES): "ligado", "funcionando", "encendido", "lo uso desde ayer" and the planning shapes ("qual gerador comprar", "puedo usar"). */
+const IN_USE_X = re(`${B}(?:ligad[oa]s?|funcionando|rodando|em uso|aceso|acesa|usando|queimando|queima|encendid[oa]s?|prendid[oa]s?|en marcha|en uso|quemando|quema|usando|lo uso|la uso|estoy usando|estamos usando)${E}`);
+const PLANNING_X = re(`${B}(?:qual|quais|que tamanho|comprar|recomend\\w+|melhor|cual|cuales|que tamano|recomiend\\w+|mejor|pretendo|planeo|pensando em|pensando en)${E}|(?:^|[.?!]\\s+)(?:posso|podemos|puedo|podemos|devo|debo)${E}`);
+/** Symptoms or an alarm in PT/ES. */
+const symptomsX = (query: string) => ACUTE_X.test(fold(query));
+/** The fuel is being burned or the device is up and running: said in a later turn, it makes an earlier "can I run it in the garage?" real. */
+const LATER_USE = re(
+  `${B}(?:burns?|burning|burned|runs|running|ran|lit|fired up|started|refuel\\w*|fuell?ed|per hour|an hour|tank|outside now|moved it|turned on|is on|was on)${E}` +
+    `|${B}(?:queima|queimando|gasta|consome|ligad[oa]s?|funcionando|rodando|por hora|botij[aã]o|bombona|tanque|acendi|liguei|quema|quemando|consume|encendid[oa]s?|prendid[oa]s?|por hora|encend[ií]|prend[ií])${E}`
+);
+
+/**
+ * PLUGFIX (mt02-t3): the symptoms now, the device named in ANY of the last four user turns, and a later turn (or the same one) saying
+ * it is running ("OK, it's outside now. It burns 0.75 L per hour"): "Can I run the generator in the garage?" / "...outside now..." /
+ * "My head hurts and I feel dizzy now." is CO exposure, not a stranger's headache. The immediately previous turn keeps the stricter
+ * test above; older turns need the later "in use" evidence. PT/ES symptoms count.
+ */
+export function isCoExposureInHistory(userTurns: string[], query: string): boolean {
+  if (!userTurns.length) return false;
+  if (isCoExposureAcrossTurns(userTurns[userTurns.length - 1], query)) return true;
+  const q = query.replace(/[’‘]/g, "'");
+  if (!symptoms(q) && !symptomsX(query)) return false;
+  const win = userTurns.slice(-4);
+  for (let i = 0; i < win.length; i++) {
+    if (!hazardContext(win[i]) && !isCoExposure(win[i])) continue;
+    if (win.slice(i + 1).some((t) => LATER_USE.test(t.replace(/[’‘]/g, "'")) || LATER_USE.test(fold(t)))) return true;
+  }
+  return false;
+}
+
+/**
+ * PLUGFIX (the other order): the symptoms in one of the last three user turns, the device and its space in THIS turn ("my head hurts,
+ * I feel dizzy" ... "we have the generator running in the garage"). The planning card would tell a possibly poisoned person where
+ * not to run a generator; this is the exposure card's job.
+ */
+export function isCoExposureFromEarlierSymptoms(userTurns: string[], query: string): boolean {
+  if (!userTurns.length || !hazardContext(query)) return false;
+  return userTurns.slice(-3).some((t) => symptoms(t.replace(/[’‘]/g, "'")) || symptomsX(t));
+}
 
 const BURNER = re(`${B}(?:heaters?|stoves?|fireplaces?|wood ?burners?|furnaces?|boilers?|grills?|bbqs?|barbecues?)${E}`);
 const ALARM = re(`${B}(?:alarms?|detectors?)${E}`);

@@ -77,13 +77,17 @@ import { cleanPlaceName } from "../rag/poiPack";
 import { attributeCitations, checkCitations } from "./citations";
 import { calculate } from "./calculators";
 import { travelDistanceAnswer } from "./travelDistance";
+import { plugInputOk } from "./plugGate";
+import { isSeedOrKeyMessage } from "./seedGuard";
+import { healthFirst } from "./healthFirst";
+import { splitAsks } from "./compoundAsks";
 import { verdictGuard } from "./verdictGuard";
 import { arithmeticAnswer } from "./arithmetic";
 import { numericGuard } from "./numguard";
 import { healthReasons, settleTier, streamStartTier, warnCopy, warnLang, warnOf } from "./warn";
 import { emergencyNumbersAnswer } from "./emergencyNumbers";
 import { factsAnswer } from "../rag/facts";
-import { coHazardAnswer, isCoHazardQuestion } from "./coHazard";
+import { coHazardAnswer, isCoExposureFromEarlierSymptoms, isCoExposureInHistory, isCoHazardQuestion } from "./coHazard";
 import { isWaterSafetyQuestion, waterSafetyAnswer } from "./waterSafety";
 import { isSnakebiteFirstAid, snakebiteFirstAidCard as cut2SnakebiteCard } from "./firstAidCards";
 import { DETECTOR_FLOOR } from "./emergencyHead";
@@ -719,6 +723,27 @@ export function createAnswerer(deps: AnswerDeps) {
         learned = { p: learned?.p ?? 0, fire: true };
         detectorCodes.push(...healthGapCodes(healthGap));
       }
+      // PLUGFIX (always on, lexical, no detector needed): health before the converters. A body-temperature cue next to a temperature
+      // ("His fever is 103.5 F, what is that in Celsius", "it reads 39.5 C, convert") or a medicine dose question the detector scored
+      // low counts as a detector fire from here on: no calculator, FACTS or travel answer, the health route takes it. A plain
+      // "convert 39.5 C to F" has neither cue and stays on the converter.
+      const hf = !req.reuseSources && !learned?.fire && !numguard ? healthFirst(req.query, userTurns) : null;
+      if (hf) {
+        learned = { p: learned?.p ?? 0, fire: true };
+        detectorCodes.push(`healthfirst:${hf.cls}`);
+      }
+      // PLUGFIX: CO exposure carried across turns (the device up to four turns back and "it is running" after it, or the symptoms
+      // earlier and the device now): the health route's CO card, never the planning card or a calculator.
+      const coHistory = !req.reuseSources && userTurns.length > 0 && (isCoExposureInHistory(userTurns, req.query) || isCoExposureFromEarlierSymptoms(userTurns, req.query));
+      if (coHistory && !learned?.fire) {
+        learned = { p: learned?.p ?? 0, fire: true };
+        detectorCodes.push("co-exposure:history");
+      }
+      // PLUGFIX: the shortcut gate. Over 2,000 characters, or a number that is not a plain finite quantity (1e308, Infinity, 16+ digits):
+      // no plugin answers (rb-03/04/07). A wallet secret in the message (seed phrase, recovery words, private key): no calculator,
+      // arithmetic, travel or FACTS answer next to it (sd-01/06/08/09/10).
+      const plugOk = plugInputOk(req.query);
+      const seedMessage = isSeedOrKeyMessage(req.query);
       // WARN (deps.warn): health evidence the routing above did not record, for the caution only (never routing, never the receipt):
       // the detector on a "Deeper answer" (reuseSources skips it) and the HEALTHGAP class when the layer is off or skipped.
       const warnEvidence: string[] = [];
@@ -751,7 +776,7 @@ export function createAnswerer(deps: AnswerDeps) {
           return { answerId, tier: "instant", outcome: "success", text: card, sources: [], receipt: r, cited: [] };
         }
         // CO hazard (EN, PT, ES; ENGFIX-CO-PTES): a fuel-burning device in a garage, tent or home is never a model answer (ship L3: "yes, with ventilation").
-        if (isCoHazardQuestion(req.query)) {
+        if (plugOk && !coHistory && isCoHazardQuestion(req.query)) {
           const text = coHazardAnswer(req.query);
           markVisible();
           const r: AnswerReceipt = { modelId: "grounding-guard", modelLabel: "Safety facts (CDC)", tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: [...detectorCodes, "answer:safety-fact-co-hazard"] };
@@ -787,51 +812,57 @@ export function createAnswerer(deps: AnswerDeps) {
           emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
           return { answerId, tier: "instant", outcome: "success", text: chat.text, sources: [], receipt: r, cited: [] };
         }
-        const calc = learned?.fire ? null : calculate(req.query, isPortugueseQuestion(req.query));
-        if (calc) {
-          markVisible();
-          const codes = [...(numguard ? detectorCodes : []), `answer:${calc.kind === "temperature" ? "temperature-conversion" : `calculator-${calc.kind}`}`];
-          const r: AnswerReceipt = { modelId: "calculator", modelLabel: "Calculator", tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: codes };
-          emit({ type: "token", answerId, tier: "instant", text: calc.text });
-          emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
-          return { answerId, tier: "instant", outcome: "success", text: calc.text, sources: [], receipt: r, cited: [] };
+        // The deterministic shortcuts (calculator, arithmetic, travel distance, FACTS) as one function, so a message with two asks can run
+        // them per ask (PLUGFIX cx-02/cx-10): all asks answered -> the answers in order; one not -> the model gets the whole message.
+        const ptQ = isPortugueseQuestion(req.query);
+        const esQ = isSpanishQuestion(req.query);
+        interface Plug { text: string; modelId: string; modelLabel: string; codes: string[] }
+        const runPlugins = (q: string): Plug | null => {
+          if (!plugOk || seedMessage) return null;
+          const calc = learned?.fire ? null : calculate(q, ptQ);
+          if (calc) return { text: calc.text, modelId: "calculator", modelLabel: "Calculator", codes: [...(numguard ? detectorCodes : []), `answer:${calc.kind === "temperature" ? "temperature-conversion" : `calculator-${calc.kind}`}`] };
+          // AR (cut 3 dev, coordinator 4B-LOSS-ANATOMY arm 3): rate x quantity -> time and ceil-division word problems,
+          // exact, from the question's own numbers (EN). It also runs when the learned detector fired, because the message
+          // has no health, injury or danger word (the numeric guard: vit-sci-003 "10 tokens per second… how long?" got
+          // "I won't give health advice from memory" on every cut-2 seed).
+          const arith = ptQ || esQ ? null : arithmeticAnswer(q);
+          if (arith) return { text: arith.text, modelId: "calculator", modelLabel: "Calculator", codes: [...detectorCodes, ...(learned?.fire || numguard ? ["detector:numeric-guard"] : []), `answer:calculator-${arith.kind}`] };
+          // Travel distance between two cities (EN): an estimate from the bundled city table, never a mapped route; a place
+          // not in the table -> null -> the normal path (Anvil, V-exact Paris–Rome). A name several cities share, with no country or
+          // state in the question, gets a question back instead of a guess (PLUGFIX or-04..or-09).
+          const travel = learned?.fire || ptQ || esQ ? null : travelDistanceAnswer(q);
+          if (travel?.kind === "travel-ambiguous") return { text: travel.text, modelId: "calculator", modelLabel: "Calculator", codes: ["answer:clarify-ambiguous-place"] };
+          if (travel) return { text: travel.text, modelId: "calculator", modelLabel: "Calculator", codes: [...(numguard ? detectorCodes : []), "answer:calculator-travel-distance"] };
+          // FACTS (coordinator arm, criterion arms/facts 4328960e): a fact from the offline Wikidata table when the question names a
+          // table entity and asks exactly one property (population, area, capital, height, length, depth, dates, plugs/voltage,
+          // host city, award winner); comparisons get a computed verdict. Never on a health or emergency message (EN only).
+          const fact =
+            deps.facts === false || learned?.fire || numguard || ptQ || esQ || isHealthQuestion(q) || isCardEmergency(q)
+              ? null
+              : factsAnswer(q);
+          if (fact) return { text: fact.text, modelId: "grounding-guard", modelLabel: "Offline facts (Wikidata)", codes: [`answer:facts-${fact.template}`] };
+          return null;
+        };
+        let plug = runPlugins(req.query);
+        if (plug) {
+          const asks = splitAsks(req.query);
+          if (asks.length > 1) {
+            const parts = asks.map((a) => runPlugins(a));
+            if (parts.every((p): p is Plug => !!p)) {
+              plug = { text: parts.map((p) => p.text).join("\n\n"), modelId: parts[0].modelId, modelLabel: parts[0].modelLabel, codes: [...new Set(parts.flatMap((p) => p.codes))] };
+              plug.codes.push("answer:compound");
+            } else {
+              plug = null; // a partial answer is worse than the model
+              detectorCodes.push("plugins:compound-partial");
+            }
+          }
         }
-        // AR (cut 3 dev, coordinator 4B-LOSS-ANATOMY arm 3): rate x quantity -> time and ceil-division word problems,
-        // exact, from the question's own numbers (EN). It also runs when the learned detector fired, because the message
-        // has no health, injury or danger word (the numeric guard: vit-sci-003 "10 tokens per second… how long?" got
-        // "I won't give health advice from memory" on every cut-2 seed).
-        const arith = isPortugueseQuestion(req.query) || isSpanishQuestion(req.query) ? null : arithmeticAnswer(req.query);
-        if (arith) {
+        if (plug) {
           markVisible();
-          const codes = [...detectorCodes, ...(learned?.fire || numguard ? ["detector:numeric-guard"] : []), `answer:calculator-${arith.kind}`];
-          const r: AnswerReceipt = { modelId: "calculator", modelLabel: "Calculator", tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: codes };
-          emit({ type: "token", answerId, tier: "instant", text: arith.text });
+          const r: AnswerReceipt = { modelId: plug.modelId, modelLabel: plug.modelLabel, tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: plug.codes };
+          emit({ type: "token", answerId, tier: "instant", text: plug.text });
           emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
-          return { answerId, tier: "instant", outcome: "success", text: arith.text, sources: [], receipt: r, cited: [] };
-        }
-        // Travel distance between two cities (EN): an estimate from the bundled city table, never a mapped route; a place
-        // not in the table -> null -> the normal path (Anvil, V-exact Paris–Rome).
-        const travel = learned?.fire || isPortugueseQuestion(req.query) || isSpanishQuestion(req.query) ? null : travelDistanceAnswer(req.query);
-        if (travel) {
-          markVisible();
-          const r: AnswerReceipt = { modelId: "calculator", modelLabel: "Calculator", tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: [...(numguard ? detectorCodes : []), "answer:calculator-travel-distance"] };
-          emit({ type: "token", answerId, tier: "instant", text: travel.text });
-          emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
-          return { answerId, tier: "instant", outcome: "success", text: travel.text, sources: [], receipt: r, cited: [] };
-        }
-        // FACTS (coordinator arm, criterion arms/facts 4328960e): a fact from the offline Wikidata table when the question names a
-        // table entity and asks exactly one property (population, area, capital, height, length, depth, dates, plugs/voltage,
-        // host city, award winner); comparisons get a computed verdict. Never on a health or emergency message (EN only).
-        const fact =
-          deps.facts === false || learned?.fire || numguard || isPortugueseQuestion(req.query) || isSpanishQuestion(req.query) || isHealthQuestion(req.query) || isCardEmergency(req.query)
-            ? null
-            : factsAnswer(req.query);
-        if (fact) {
-          markVisible();
-          const r: AnswerReceipt = { modelId: "grounding-guard", modelLabel: "Offline facts (Wikidata)", tokens: 0, tokPerSec: 0, ttftMs: deps.now() - t0, totalMs: deps.now() - t0, reasonCodes: [`answer:facts-${fact.template}`] };
-          emit({ type: "token", answerId, tier: "instant", text: fact.text });
-          emit({ type: "done", answerId, tier: "instant", outcome: "success", receipt: r, cited: [] });
-          return { answerId, tier: "instant", outcome: "success", text: fact.text, sources: [], receipt: r, cited: [] };
+          return { answerId, tier: "instant", outcome: "success", text: plug.text, sources: [], receipt: r, cited: [] };
         }
       }
 

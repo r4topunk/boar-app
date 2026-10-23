@@ -40,6 +40,8 @@ const WATER_PURIFY = new RegExp(
   String.raw`(?:purif${W}*|disinfect${W}*|treat${W}*|sanitiz${W}*|make .{0,20}safe to drink|safe to drink|potable|contaminated).{0,60}water|water.{0,60}(?:purif${W}*|disinfect${W}*|treat${W}*|safe to drink|potable|contaminated)`,
   "isu"
 );
+/** A medicine named (the DRUG list): PLUGFIX uses it so a pure unit question ("how many mg in 2.5 g") is not a dose question. */
+export const mentionsMedicine = (q: string): boolean => DRUG.test(q);
 function isDose(q: string): boolean {
   if (DRUG.test(q)) return DOSE_INTENT.test(q) || DOSE_WORD.test(q) || PATIENT.test(q);
   return DOSE_WORD.test(q) && DIGIT.test(q) && DOSE_INTENT.test(q) && !COOKING.test(q) && !WATER_PURIFY.test(q);

@@ -14,6 +14,7 @@
  * instead; this module is the fallback over plain RetrievedChunks.
  */
 import type { RetrievedChunk } from "../rag/retrieve.types";
+import { plugInputOk } from "./plugGate";
 
 export interface ScoredSentence {
   chunkIndex: number;
@@ -886,6 +887,7 @@ const TEMPERATURE =
  * exactly, with the formula, instead of by a model (the compact one miscounts) or not at all.
  */
 export function temperatureConversion(query: string, pt: boolean): string | null {
+  if (!plugInputOk(query)) return null; // PLUGFIX rb-07: "1e308 C" is not "308 C"
   const m = TEMPERATURE.exec(query);
   if (!m) return null;
   const value = Number(m[1].replace(",", "."));

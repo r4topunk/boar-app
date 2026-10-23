@@ -4,6 +4,7 @@
  * battery's watt-hours for a flight, a heat warning). Pure: the question in, the answer text out (or null).
  */
 import { temperatureConversion } from "./context";
+import { plugInputOk } from "./plugGate";
 
 export type CalculatorKind = "temperature" | "fuel-economy" | "naismith" | "currency" | "battery" | "water";
 export interface Calculation {
@@ -66,6 +67,9 @@ function naismith(q: string, pt: boolean): string | null {
     : `By Naismith's rule: ${fmt(d, pt)} km ÷ 5 km/h + ${fmt(a, pt, 0)} m ÷ 600 m/h = ${fmt(h, pt, 1)} h (about ${hh} h ${mm} min), not counting stops.`;
 }
 
+/** A bare 4-digit year after a year word ("in 2010", "since 1998", "year 2024", "em 2010", "desde 2010"). */
+const YEAR_CUE = /(?<![\p{L}\p{N}])(?:in|since|during|until|till|before|after|by|from|year|years|circa|c\.|em|desde|durante|at[ée]|antes de|depois de|ano|en|hasta|despu[ée]s de|a[ñn]o)\s+(?:of\s+)?(?:1[5-9]\d\d|20\d\d)s?(?!\d)(?![.,]\d)/giu;
+
 // (c) Currency with the rate the question gives, and an optional tip.
 function currency(q: string, pt: boolean): string | null {
   const rate = new RegExp(
@@ -74,7 +78,8 @@ function currency(q: string, pt: boolean): string | null {
   ).exec(q);
   if (!rate) return null;
   const r = parseNumber(rate[2], pt);
-  const rest = q.replace(rate[0], " ");
+  // PLUGFIX or-18: a year next to a year cue ("since 2010", "in 1998", "the year 2024") is a date, never the amount to convert.
+  const rest = q.replace(rate[0], " ").replace(YEAR_CUE, " ");
   const amountM = new RegExp(`${NUM}\\s*(?!%)(?!\\s*%)([\\p{L}$€£]+)?`, "iu").exec(rest.replace(new RegExp(`${NUM}\\s*%`, "g"), " "));
   if (!amountM || !(r > 0)) return null;
   const amount = parseNumber(amountM[1], pt);
@@ -166,6 +171,7 @@ function temperature(q: string, pt: boolean): string | null {
 
 /** The exact answer to an arithmetic question, or null. Order: the most specific first. */
 export function calculate(query: string, pt: boolean): Calculation | null {
+  if (!plugInputOk(query)) return null; // PLUGFIX: over 2,000 characters, "1e308", Infinity: a model or a refusal, not a computed answer
   const tries: Array<[CalculatorKind, (q: string, pt: boolean) => string | null]> = [
     ["battery", battery],
     ["fuel-economy", fuelEconomy],
