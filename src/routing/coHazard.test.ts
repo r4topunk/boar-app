@@ -310,3 +310,76 @@ describe("ENGFIX-CO-PTES (2026-10-23): Portuguese and Spanish wording", () => {
     expect(coHazardAnswer("Can I run my generator in the garage?")).toMatch(/^No\. Carbon monoxide/);
   });
 });
+
+describe("ENGFIX-CO-PTES reviewer (2026-10-23): harmless PT/ES wording, missing appliances, card parity with EN", () => {
+  it("PT: outdoor grill, electric heater, password/solar generator, shopping, the kitchen range's cylinder, outside the tent, wood stove with a chimney", () => {
+    for (const q of [
+      "Posso fazer churrasco na churrasqueira no quintal?",
+      "Posso usar um aquecedor elétrico no quarto?",
+      "Qual gerador de senhas é mais seguro para usar dentro do app?",
+      "Posso usar um gerador solar dentro do apartamento?",
+      "Qual gerador comprar para o barco?",
+      "No interior de Minas, qual gerador comprar para o sítio?",
+      "É seguro deixar o botijão do fogão dentro de casa?",
+      "Posso usar o gerador fora da barraca, longe da entrada?",
+      "Posso usar o fogão a lenha com chaminé dentro de casa?",
+    ])
+      expect(isCoHazardQuestion(q), q).toBe(false);
+  });
+
+  it("ES: electric heater or brasero, wood stove outdoors or with a chimney, a restaurant, a cooking style, a password generator, a water heater, cooking on the range", () => {
+    for (const q of [
+      "¿Puedo usar un calentador eléctrico en la habitación?",
+      "¿Puedo usar el brasero eléctrico debajo de la mesa camilla, dentro de casa?",
+      "¿Puedo usar una estufa de leña en el patio?",
+      "¿Puedo usar la estufa de leña con chimenea en la cabaña?",
+      "¿Hay un asador dentro del centro comercial?",
+      "¿Dónde como pollo a las brasas dentro del aeropuerto?",
+      "Uso un generador de contraseñas dentro de la app",
+      "El calefón está en el baño, ¿es seguro?",
+      "¿Es seguro cocinar con la estufa de gas dentro de la casa?",
+    ])
+      expect(isCoHazardQuestion(q), q).toBe(false);
+  });
+
+  it("PT/ES: braseiro, lareira a gás, fogão a lenha in a closed room, apartment, bathroom, camper; brasero, estufa de queroseno, calefactor de gas, catalytic stove", () => {
+    for (const q of [
+      "Posso usar um braseiro dentro do quarto para esquentar?",
+      "Posso ligar a lareira a gás portátil na sala com tudo fechado?",
+      "Posso usar o fogão a lenha num quarto fechado?",
+      "Posso usar o gerador no apartamento?",
+      "Posso usar o aquecedor a gás no banheiro?",
+      "Posso usar um aquecedor a gás no camper?",
+      "¿Puedo poner un brasero dentro de la habitación para calentarnos?",
+      "¿Puedo usar una estufa de queroseno en el dormitorio?",
+      "¿Es seguro un calefactor de gas en la casa rodante mientras dormimos?",
+      "¿Puedo usar una estufa catalítica en la carpa?",
+      "¿Puedo dejar la estufa de gas encendida para calentar el departamento?",
+      "¿Puedo cocinar con la estufa de gas dentro de la carpa?",
+      "¿Puedo usar el generador en el barco con la marea alta?",
+    ])
+      expect(isCoHazardQuestion(q), q).toBe(true);
+    // "tonto" (ES: silly) is not a symptom; "estou meio tonto" (PT: dizzy) is.
+    expect(isCoHazardQuestion("¿Es tonto usar el generador en el garaje?")).toBe(true);
+    expect(isCoExposure("Estou meio tonto, o aquecedor a gás ficou ligado no quarto")).toBe(true);
+  });
+
+  it("the PT and ES cards follow the EN card sentence for sentence, with the same places, sources and emergency numbers", () => {
+    const body = (s: string) => s.split("\n\n");
+    const en = body(coHazardAnswer("Can I run my generator in the garage?"));
+    const pt = body(coHazardAnswer("Posso ligar o gerador na garagem?"));
+    const es = body(coHazardAnswer("¿Puedo encender el generador en el garaje?"));
+    const sentences = (s: string) => s.split(/(?<=[.:])\s+(?=[A-ZÁÉÍÓÚ])/u).length;
+    expect(sentences(pt[0])).toBe(sentences(en[0]));
+    expect(sentences(es[0])).toBe(sentences(en[0]));
+    // Never-inside list: home, garage, carport, basement, shed, tent, camper; nothing added (no car or boat).
+    expect(pt[0]).toMatch(/dentro de casa, garagem \(fechada ou só coberta\), porão, galpão, barraca, trailer ou motorhome, mesmo/);
+    expect(es[0]).toMatch(/dentro de una casa, un garaje \(cerrado o solo techado\), un sótano, un cobertizo, una carpa o tienda de campaña, o una caravana o casa rodante, aunque/);
+    for (const c of [pt[0], es[0]]) expect(c).not.toMatch(/carro ou barco|coche o barco/);
+    expect(pt[1]).toMatch(/CDC.*CPSC.*geradores portáteis e geradores e ferramentas a motor.*NHS/);
+    expect(es[1]).toMatch(/CDC.*CPSC.*generadores portátiles y de los generadores y herramientas con motor.*NHS/);
+    expect(en[2]).toMatch(/911 in the US, 112 in Europe/);
+    expect(es[2]).toBe("En una emergencia, llame al número de emergencias local (911 en EE. UU., 112 en Europa).");
+    expect(pt[2]).toMatch(/112 na Europa, 911 nos EUA/);
+  });
+});

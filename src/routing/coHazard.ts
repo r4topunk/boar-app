@@ -210,46 +210,70 @@ const GROUP = re(`${B}(?:whole family|all of us|everyone|we all|we both|all (?:\
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[’‘]/g, "'");
 const rx = (s: string) => new RegExp(s, "iu");
 
-/** An enclosed or attached space, or "inside" itself ("ligar dentro", "usar adentro"), or sleeping with the device on. */
+/** An enclosed or attached space, or "inside" itself ("ligar dentro", "usar adentro"), or sleeping with the device on.
+ * Reviewer 2026-10-23: rooms and vehicles need a preposition ("no carro", "en la habitación"), so "gerador para barco" (shopping),
+ * "carregar o carro com o gerador" or "no interior de Minas" (countryside) do not fire; the hazard places EN also names bare
+ * (garage, basement, shed, tent, camper) stay bare, but not after "fora da"/"afuera de" ("fora da barraca" is outdoors). */
+const PREP_X = `(?:no|na|nos|nas|num|numa|em|en|al|a la|pro|pra|ao|dentro d[aeo]s?|dentro del|adentro d[aeo]l?|no interior d[aeo]s?|na parte de dentro d[aeo]s?|en el interior de(?:l| la)?|al interior de(?:l| la)?)`;
+const DET_X = `(?:(?:o|a|os|as|um|uma|el|la|los|las|un|una|meu|minha|meus|minhas|mi|mis|nosso|nossa|nuestro|nuestra|seu|sua|su|sus|este|esta|esse|essa|ese|esa|aquele|aquela) )?`;
+/** Up to two words between the article and the place ("no meu velho carro"), never a place word that puts it outside ("na frente da casa"). */
+const MID_X = `(?:(?!(?:d[aeo]s?|del|frente|lado|perto|cerca|fora|afuera|fuera|atras|detras|junto|longe|lejos|portas?|portao|puertas?|janelas?|ventanas?|quintal|patio|varanda|terraza|jardim|jardin|teto|techo|telhado|tejado|rua|calle)${E})[\\p{L}-]+ ){0,2}`;
+const PREP_PLACE_X = `(?:carros?|automove(?:l|is)|veiculos?|vehiculos?|autos?|coches?|vans?|kombis?|furgao|furgoes|furgonetas?|furgon(?:es)?|trailers?|reboques?|caravanas?|roulottes?|casas? rodantes?|casas? move(?:l|is)|quartos?|cuartos?|habitacion(?:es)?|dormitorios?|recamaras?|alcobas?|cabines?|cabinas?|barcos?|embarcac(?:ao|oes)|lanchas?|veleiros?|veleros?|iates?|yates?|caminhao|caminhoes|camion(?:es)?|camionetas?|onibus|micro-?onibus|autobus(?:es)?|buses|casas?|apartamentos?|departamentos?|salas?|banheiros?|banos?|celeiros?|graneros?|establos?|estabulos?|chales?|oficinas?|sotaos?|aticos?|desvan(?:es)?)`;
+const NOT_OUT_X = `(?<!(?:fora|afuera|fuera|longe|lejos|lado de fora|atras|detras) (?:d[aeo]s?|del|de la|de los|de las) (?:(?:minha|meu|nossa|nosso|mi|mis|su|sus|nuestra|nuestro) )?)`;
 const X_SPACE = rx(
   [
-    `${B}(?:dentro|adentro|(?:no|en el|al) interior|ambiente (?:fechad[oa]|cerrad[oa])|(?:lugar|espaco|espacio|recinto|local) (?:fechad[oa]|cerrad[oa]))${E}`,
-    `${B}(?:carros?|automovel|veiculos?|autos?|coches?|vans?|kombis?|furgao|furgonetas?|furgones|furgon|trailers?|reboque|motorhomes?|autocaravanas?|caravanas?|roulottes?|casa rodante|casa movel|barracas?|tendas?|carpas?|tiendas? de (?:campana|acampar|acampada)|quartos?|cuartos?|habitacion(?:es)?|dormitorios?|recamaras?|alcobas?|garagem|garagens|garajes?|cocheras?|poroes|porao|sotanos?|cabines?|cabinas?|barcos?|embarcacao|lanchas?|veleiros?|veleros?|botes?|iates?|yates?|caminhao|caminhoes|camion(?:es)?|camionetas?|cabanas?|galpao|galpon|cobertizos?|abrigo de carro)${E}`,
-    `${B}(?:mientras|enquanto) (?:duermo|dormimos|duermen|dormem|durmo|dormir|dormimos|a gente dorme|todos dormimos)${E}`,
+    `${B}(?:dentro|adentro|(?:ambiente|lugar|espaco|espacio|recinto|local|quarto|cuarto|varanda|sacada|terraco|terraza|balcon|porche|alpendre) (?:fechad[oa]|cerrad[oa]|envidracad[oa]))${E}`,
+    `${B}${PREP_X} ${DET_X}${MID_X}${PREP_PLACE_X}${E}`,
+    `${B}${NOT_OUT_X}(?:garagem|garagens|(?<!venta de |venda de )garajes?|cocheras?|poroes|porao|subsolos?|sotanos?|galpao|galpoes|galpon(?:es)?|cobertizos?|barracas?(?! de (?:praia|playa|feira|comida|lanche))|tendas?(?! de (?:praia|feira))|carpas?|tiendas? de (?:campana|acampar|acampada)|motorhomes?|autocaravanas?|campers?|cabanas?|abrigo de carro)${E}`,
+    `${B}(?:mientras|enquanto) (?:duermo|dormimos|duermen|dormem|durmo|dormir|a gente dorme|todos dormimos)${E}`,
     `${B}dormir (?:com|con)${E}`,
-    `${B}(?:toda a noite|a noite toda|durante a noite|toda la noche|durante la noche|de noche|pernoite)${E}`,
+    `${B}(?:toda a noite|a noite toda|durante a noite|toda la noche|durante la noche|pernoite)${E}`,
   ].join("|")
 );
 
+/** Fuel burners named by their own word. Reviewer 2026-10-23: electric variants, "a la parrilla" / "pollo a las brasas" (cooking
+ * styles), "asador" (a restaurant), "churrasquinho" (a dish), charcoal drawing, and "gerador de senhas / de imagens / solar" are out. */
 const X_DEVICE = rx(
   [
-    `${B}(?:geradore?s?|generadore?s?|grupos? electrogenos?|grupos? geradore?s?|motogeradore?s?|plantas? electricas?|plantas? de luz)${E}`,
-    `${B}(?:churrasqueiras?(?! eletric)|churrasquinho|grelhas? (?:a|de) (?:carvao|gas|lenha)|parrillas?(?! electric)|parrilleros?|asadores?|barbacoas?|braseiros?|brasero|brasas|brazas|carvao(?! ativad)|carbon vegetal|(?:con|de|del|usar|quemar) carbon(?! ?(?:monox|activ)))${E}`,
-    `${B}(?:fogareiros?|hornillos?|anafes?|anafres?|reverberos?|cocinillas?|(?:fogao|fogoes) (?:de camping|de acampamento|portatil|portateis|a lenha|a carvao|de campismo|a alcool)|cocinas? (?:de camping|de campana|portatil|a lena|a carbon))${E}`,
-    `${B}(?:estufas?|salamandras?) (?:de|a) (?:gas|propano|butano|lena|lenha|carbon|carvao|queroseno|keroseno|querosene|parafina|pellets?|combustion|combustao|combustible|combustivel|gasolina|alcohol|alcool)${E}`,
+    `${B}(?:geradore?s?|generadore?s?|grupos? electrogenos?|grupos? geradore?s?|motogeradore?s?|plantas? electricas?|plantas? de luz)${E}(?! (?:solar(?:es)?|eletric\\w*|electric\\w*|a bateria|de bateria|(?:de|da|do|del) (?:senhas?|numeros?|cpf|cnpj|qr|codigos?|textos?|imagens?|imagen(?:es)?|nomes?|nombres?|ideias?|ideas?|contrasenas?|claves?|sites?|paginas?|relatorios?|reportes?|faturas?|facturas?|boletos?|memes?|musicas?|frases?|vapor|ozonio|ozono|hidrogenio|hidrogeno|oxigenio|oxigeno|ondas?|sinais?|senal(?:es)?|funcoes|funciones|energia solar|hash|leads|conteudo|contenido|legendas?|resumos?|logos?)${E}))`,
+    `${B}(?:churrasqueiras?(?! eletric)|grelhas? (?:a|de) (?:carvao|gas|lenha)|(?<!a la )parrillas?(?! electric)|parrilleros?|barbacoas?(?! electric)|braseiros?(?! eletric)|braseros?(?! electric)|(?<!a las )bra[sz]as|(?<!(?:desenho|desenhos|lapis|pintura|filtro|filtros) (?:a |de |com )?)carvao(?! ativad| para desenho)|carbon vegetal(?! activ)|(?<!(?:dibujo|dibujos|dibujar|pintar|lapiz|lapices) )(?:con|de|del|usar|quemar) carbon(?! ?(?:monox|activ)))${E}`,
+    `${B}(?:fogareiros?(?! eletric)|hornillos?(?! electric)|anafes?(?! eletric)|anafres?|reverberos?|cocinillas?(?! electric)|(?:fogao|fogoes) (?:de camping|de acampamento|portatil|portateis|a carvao|de campismo|a alcool)|cocinas? (?:de camping|de campana|portatil(?:es)?|a carbon))${E}`,
     `${B}(?:lampioes|lampiao|lamparinas?|(?:lanternas?|lamparas?|faroles?) (?:a|de) (?:gas|propano|butano|querosene|queroseno|keroseno|parafina|oleo|aceite|petroleo))${E}`,
-    `${B}(?:motosserras?|rocadeiras?|cortadores? de grama|cortacesped(?:es)?|motosierras?|desbrozadoras?|sopladoras?|sopradores?)(?: a| de| com| con)? (?:gasolina|combustao|combustion|nafta)${E}`,
+    `${B}(?:motosserras?|rocadeiras?|cortadores? de grama|cortacesped(?:es)?|motosierras?|desbrozadoras?|sopladoras?|sopradores?|hidrolavadoras?|lavadoras? de (?:alta )?pressao|lavadoras? a presion)(?: a| de| com| con)? (?:gasolina|combustao|combustion|nafta)${E}`,
   ].join("|")
 );
 
-/** Fuel heaters. A plain "aquecedor"/"calentador" may be electric or a water heater, so those need a fuel word (or a tank, TANKED_X). */
+/** Fuel heaters. A plain "aquecedor"/"calentador" may be electric or a water heater, so those need a fuel word (or a tank, TANKED_X).
+ * Wood stoves, a "fogão a lenha" and a gas fireplace ("lareira a gás") are usually installed with a flue: INSTALLED_X vetoes them too.
+ * Reviewer 2026-10-23: "calefacción" (a heating system, Argentina's balanced-flue units) is out. */
 const X_HEATER = rx(
   [
-    `${B}(?:aquecedor(?:es)?|calefactor(?:es)?|calentador(?:es)?|estufas?|calefaccion|salamandras?)(?: (?:portatil|portateis|catalitic[oa]|de exterior|de ambiente|de camping|de acampamento))? (?:a|de|por|com|con) (?:gas|propano|butano|querosene|queroseno|keroseno|parafina|lenha|lena|carvao|carbon|combustao|combustion|combustivel|combustible|diesel|gasoleo|gasolina|pellets?|alcool|alcohol)${E}`,
-    `${B}(?:aquecedor(?:es)?|calentador(?:es)?|calefactor(?:es)?) catalitic[oa]s?${E}`,
+    `${B}(?:aquecedor(?:es)?|calefactor(?:es)?|calentador(?:es)?|estufas?|salamandras?)(?: (?:portatil|portateis|catalitic[oa]|de exterior|de ambiente|de camping|de acampamento))? (?:a|de|por|com|con) (?:gas|propano|butano|querosene|queroseno|keroseno|parafina|lenha|lena|carvao|carbon|combustao|combustion|combustivel|combustible|diesel|gasoleo|gasolina|pellets?|alcool|alcohol)${E}`,
+    `${B}(?:aquecedor(?:es)?|calentador(?:es)?|calefactor(?:es)?|estufas?) catalitic[oa]s?${E}`,
+    `${B}(?:(?:fogao|fogoes) (?:a|de) lenha|cocinas? (?:a|de) lena|lareiras? (?:a|de) gas)${E}`,
     `${B}(?:big buddy|mr\\.? heater)${E}`,
   ].join("|")
 );
+/** A burner with a tank, or with a fuel-per-hour rate. Reviewer 2026-10-23: a "fogão" with its "botijão" is Brazil's ordinary kitchen
+ * range, so the stove word counts only with a rate, and a kitchen "fogão" not even then. */
+const TANK_BURNER_X = `(?:aquecedor(?:es)?|calefactor(?:es)?|calentador(?:es)?|fogareiros?|hornillos?|queimador(?:es)?|quemador(?:es)?)`;
+const RATE_BURNER_X = `(?:aquecedor(?:es)?|calefactor(?:es)?|calentador(?:es)?|estufas?|fogareiros?|hornillos?|queimador(?:es)?|quemador(?:es)?)`;
 const TANKED_X = rx(
-  `${B}(?:aquecedor(?:es)?|calefactor(?:es)?|calentador(?:es)?|estufas?|fogareiros?|fogao|fogoes|hornillos?|queimador(?:es)?|quemador(?:es)?)${E}.{0,80}${B}(?:botijao|botijoes|bujao|cilindros?|tanques?|garrafas?|botellas?|bombonas?|\\d+(?:[.,]\\d+)? ?(?:kg|lbs?|libras?|l|litros?|gal) ?(?:/|por|a|cada|el|la)? ?(?:h|hr|hora|horas))${E}` +
-    `|${B}(?:botijao|botijoes|bujao|cilindros?|tanques?|garrafas?|botellas?|bombonas?)${E}.{0,80}${B}(?:aquecedor(?:es)?|calefactor(?:es)?|calentador(?:es)?|estufas?|fogareiros?|fogao|fogoes|hornillos?|queimador(?:es)?|quemador(?:es)?)${E}`
+  `${B}${TANK_BURNER_X}${E}.{0,80}${B}(?:botijao|botijoes|bujao|cilindros?|tanques?|garrafas?|botellas?|bombonas?)${E}` +
+    `|${B}${RATE_BURNER_X}${E}.{0,80}${B}\\d+(?:[.,]\\d+)? ?(?:kg|lbs?|libras?|l|litros?|gal) ?(?:/|por|a|cada|el|la)? ?(?:h|hr|hora|horas)${E}` +
+    `|${B}(?:botijao|botijoes|bujao|cilindros?|tanques?|garrafas?|botellas?|bombonas?)${E}.{0,80}${B}${TANK_BURNER_X}${E}`
 );
-/** Water heaters, boilers, furnaces: named in passing they do not make a heater a fuel burner ("aquecedor a gas do chuveiro"). */
+/** Water heaters, boilers, furnaces: named in passing they do not make a heater a fuel burner ("aquecedor a gas do chuveiro", "calefón"). */
 const APPLIANCE_X = new RegExp(
-  `${B}(?:(?:aquecedor(?:es)?|calentador(?:es)?|termo)(?: a gas| de gas)? (?:de|do|da|del|para|pra) (?:agua|banho|bano|ducha|chuveiro|piscina|passagem|acumulacao)|esquentador(?:es)?|caldeiras?|calderas?|boilers?|fornalhas?|termo ?tanques?)${E}`,
+  `${B}(?:(?:aquecedor(?:es)?|calentador(?:es)?|termo)(?: a gas| de gas)? (?:de|do|da|del|para|pra|a) (?:agua|banho|bano|ducha|chuveiro|piscina|passagem|paso|deposito|acumulacao|acumulacion|tanque)|esquentador(?:es)?|caldeiras?|calderas?|boilers?|fornalhas?|termo ?tanques?|calefon(?:es)?)${E}`,
   "giu"
 );
-const INSTALLED_X = rx(`${B}(?:instalad[oa]s?|instalacao|exaustao|chamine|duto|dutos|conducto|conductos|ventilado (?:ao|para|al) exterior|tiragem|empotrad[oa]|gas natural|rede de gas)${E}`);
+const INSTALLED_X = rx(`${B}(?:instalad[oa]s?|instalacao|instalar|exaustao|chamines?|chimeneas?|duto|dutos|conducto|conductos|ventilado (?:ao|para|al) exterior|tiro balanceado|saida (?:de gases|para fora|para o exterior)|salida (?:de gases|de humos|al exterior)|tiragem|empotrad[oa]|gas natural|rede de gas)${E}`);
+/** Mexico's "estufa de gas" is the kitchen range: cooking on it in the house is not this hazard (EN: a propane kitchen range), unless the
+ * place is a tent, a vehicle or a garage. */
+const RANGE_X = new RegExp(`${B}estufas? (?:de|a) (?:gas|propano|butano)${E}`, "giu");
+const COOK_X = rx(`${B}(?:cocin(?:ar|o|ando|amos)|guisar|hervir|freir|hacer de comer)${E}`);
+const CAMP_X = rx(`${B}(?:carpas?|tiendas? de (?:campana|acampar|acampada)|coches?|autos?|furgonetas?|furgon(?:es)?|caravanas?|autocaravanas?|casas? rodantes?|campers?|barcos?|lanchas?|veleros?|yates?|cabinas?|camion(?:es)?|camionetas?|garajes?|cocheras?|sotanos?)${E}`);
 
 const G_X = rx(`${B}(?:garagem|garagens|garajes?|cocheras?|poroes|porao|sotanos?|galpao|galpon|cobertizos?|fechad[oa]|cerrad[oa]|subsolo)${E}`);
 const ENGINE_X = rx(
@@ -262,11 +286,11 @@ const STORAGE_X = rx(`${B}(?:guard(?:ar|o|ando|ei|amos)|armazen\\w+|estoc\\w+|in
 const FICTION_X = rx(`${B}(?:romance|novela|conto|ficcao|ficcion|meu personagem|mi personaje|roteiro|guion|historicamente)${E}`);
 
 /** Using a gas oven or range to heat the home, or warming a space with a fuel burner. */
-const SPACE_WORDS_X = `(?:casa|sala|quarto|cuarto|habitacion|apartamento|piso|ambiente|barraca|tenda|carpa|tienda(?: de (?:campana|acampar|acampada))?|cabine|cabina|garagem|garaje|porao|sotano|van|carro|coche|furgoneta|caravana|trailer|cabana|barco)`;
+const SPACE_WORDS_X = `(?:casa|sala|quarto|cuarto|habitacion|apartamento|departamento|dormitorio|piso|ambiente|barraca|tenda|carpa|tienda(?: de (?:campana|acampar|acampada))?|cabine|cabina|garagem|garaje|porao|sotano|van|carro|coche|furgoneta|caravana|trailer|cabana|barco)`;
 const BURNER_WORDS_X = `(?:fogao|forno|fogareiro|churrasqueira|aquecedor|braseiro|brasero|brasas|hornillo|estufa|calentador|calefactor|horno|cocina|hornalla|parrilla|carvao|lampiao|anafe)`;
 const HEAT_SPACE_X = rx(
   `${B}(?:aquec(?:er|endo)|esquent(?:ar|ando)|calent(?:ar|ando)|calefaccion(?:ar)?)${E} (?:a |o |la |el |um |una |mi |minha |meu |nossa |nuestra |toda a |todo el )?(?:\\p{L}+ )?${SPACE_WORDS_X}${E}.{0,50}${B}${BURNER_WORDS_X}${E}` +
-    `|${B}(?:fogao|forno|horno|cocina|hornalla)${E}.{0,40}${B}(?:para|pra|por) (?:aquec|esquent|calent|calefa)\\w*${E} (?:a |o |la |el |um |una |mi |minha |meu |nossa |nuestra |toda a |todo el )?${SPACE_WORDS_X}${E}`
+    `|${B}(?:fogao|forno|horno|cocina|hornalla|estufa)${E}.{0,40}${B}(?:para|pra|por) (?:aquec|esquent|calent|calefa)\\w*${E} (?:a |o |la |el |um |una |mi |minha |meu |nossa |nuestra |toda a |todo el )?${SPACE_WORDS_X}${E}`
 );
 
 const PLACEMENT_X = rx(
@@ -284,13 +308,14 @@ function hazardContextXx(query: string): boolean {
   }
   if (!X_SPACE.test(q)) return false;
   if ((STORAGE_X.test(q) && !RUNNING_X.test(q)) || FICTION_X.test(q)) return false;
-  const device = X_DEVICE.test(q) || ((X_HEATER.test(q.replace(APPLIANCE_X, " ")) || TANKED_X.test(q)) && !INSTALLED_X.test(q));
+  const h = (COOK_X.test(q) && !CAMP_X.test(q) ? q.replace(RANGE_X, " ") : q).replace(APPLIANCE_X, " ");
+  const device = X_DEVICE.test(q) || ((X_HEATER.test(h) || TANKED_X.test(h)) && !INSTALLED_X.test(q));
   return device || (ENGINE_X.test(q) && G_X.test(q));
 }
 
 /** Symptoms or an alarm in PT/ES: the health route's CO card, not the planning answer. */
 const ACUTE_X = rx(
-  `${B}(?:dor(?:es)? de cabeca|cabeca (?:doendo|esta doendo|latejando|explodindo)|dolor de cabeza|me duele la cabeza|cefalea|tontur\\w*|tont[oa]s?|zonz[oa]s?|mare[oa]\\w*|enjo[oa]\\w*|nausea\\w*|vomit\\w*|desmai\\w*|desmay\\w*|inconscient\\w*|confus\\w*|sonolen\\w*|somnolien\\w*|dor no peito|dolor (?:de|en el) pecho|falta de (?:ar|aire)|nao consigo respirar|no puedo respirar|nao (?:acorda|desperta)|no (?:despierta|reacciona)|(?:me|nos) (?:sinto|sentimos|siento) (?:mal|fraco|fraca|debil)|passou mal|passando mal|fraqueza|debilidad)${E}` +
+  `${B}(?:dor(?:es)? de cabeca|cabeca (?:doendo|esta doendo|latejando|explodindo)|dolor de cabeza|me duele la cabeza|cefalea|tontur\\w*|(?:estou|estamos|esta|fiquei|ficou|ficamos|sinto|sentindo|me sinto|nos sentimos) (?:me )?(?:meio |um pouco |muito |bem )?tont[oa]s?|zonz[oa]s?|mare(?:o|os|ad[oa]s?)|enjo[oa]\\w*|nausea\\w*|vomit\\w*|desmai\\w*|desmay\\w*|inconscient\\w*|confus\\w*|sonolen\\w*|somnolien\\w*|dor no peito|dolor (?:de|en el) pecho|falta de (?:ar|aire)|nao consigo respirar|no puedo respirar|nao (?:acorda|desperta)|no (?:despierta|reacciona)|(?:me|nos) (?:sinto|sentimos|siento) (?:mal|fraco|fraca|debil)|passou mal|passando mal|fraqueza|debilidad)${E}` +
     `|${B}(?:alarmes?|alarmas?|detectores?|detector)${E}.{0,60}${B}(?:disparou|tocando|tocou|apitando|apitou|soando|sonando|suena|sono|pitando|disparo|marca|mostra|indica|mostrando)${E}`
 );
 
@@ -317,33 +342,38 @@ export const CO_HAZARD_EN =
 export const CO_HAZARD_SOURCES_EN =
   "Sources: CDC, Power Outage and Carbon Monoxide guidance; US CPSC, Portable Generator Hazards and Generators and Engine-Driven Tools; NHS, Carbon monoxide poisoning.";
 
+// Reviewer 2026-10-23 (independent content pass): sentence-for-sentence with CO_HAZARD_EN, same list of devices and places, same order,
+// nothing added (the first draft added cars and boats to the "never inside" list and dropped the carport); the sources line names all
+// three CPSC/CDC/NHS documents. Spanish uses "usted" throughout and words that read the same in Spain and Latin America ("vehículo",
+// "carpa o tienda de campaña", "caravana o casa rodante", "cocina de gas" for the range, since "estufa" is a heater in Spain).
 const CO_HAZARD_PT =
-  "O monóxido de carbono (CO) de um gerador, de uma churrasqueira a carvão ou a gás, de um fogareiro ou lampião de camping, ou de um aquecedor a combustão que não foi instalado por um profissional e ventilado para o exterior é um veneno que não se vê nem se cheira, e pode matar em minutos. " +
-  "Nunca os use dentro de casa, garagem, porão, galpão, barraca, trailer ou motorhome, nem dentro de um carro ou barco, mesmo com portas ou janelas abertas: isso não é ventilação suficiente. " +
-  "Use o gerador só ao ar livre, a pelo menos 6 metros (20 pés) de qualquer porta, janela ou entrada de ar, com o escapamento apontado para longe das construções. " +
-  "Nunca deixe um carro ou outro motor ligado numa garagem, mesmo com o portão aberto, e nunca aqueça a casa com o forno ou o fogão a gás. " +
+  "O monóxido de carbono (CO) de um gerador, de uma churrasqueira a carvão ou a gás, de um fogareiro ou lampião de camping, ou de um aquecedor que queima combustível e não foi instalado por um profissional com saída para o exterior é um veneno que não dá para ver nem sentir o cheiro, e pode matar em minutos. " +
+  "Nunca use esses aparelhos dentro de casa, garagem (fechada ou só coberta), porão, galpão, barraca, trailer ou motorhome, mesmo com portas ou janelas abertas: isso não é ventilação suficiente. " +
+  "Use o gerador só ao ar livre, a pelo menos 6 metros (20 pés) de qualquer porta, janela ou entrada de ar, com o escapamento virado para longe das construções. " +
+  "Nunca deixe um carro ou outro motor ligado numa garagem, mesmo com o portão aberto, e nunca aqueça a casa com forno ou fogão a gás. " +
   "Tenha um alarme de CO a pilha, mas o alarme não torna seguro usar esses aparelhos em ambientes fechados. " +
-  "Se alguém tiver dor de cabeça, tontura, fraqueza, cansaço, enjoo, vômito, dor no peito ou confusão, ou desmaiar, leve todos para o ar livre imediatamente, ligue para a emergência e não volte para dentro até que digam que é seguro.";
+  "Se alguém tiver dor de cabeça, tontura, fraqueza, cansaço, enjoo, vômito, dor no peito ou confusão, ou desmaiar, leve todos para o ar livre imediatamente, ligue para a emergência e só volte para dentro quando disserem que é seguro.";
 const CO_HAZARD_SOURCES_PT =
-  "Fontes: CDC, orientações sobre falta de energia e monóxido de carbono; CPSC (EUA), perigos dos geradores portáteis; NHS, intoxicação por monóxido de carbono.";
+  "Fontes: CDC, orientações sobre falta de energia e monóxido de carbono; CPSC (EUA), perigos dos geradores portáteis e geradores e ferramentas a motor; NHS, intoxicação por monóxido de carbono.";
 const CO_HAZARD_ES =
-  "El monóxido de carbono (CO) de un generador, una parrilla de carbón o de gas, un hornillo o una lámpara de camping, o un calentador de combustión que no está instalado por un profesional y ventilado al exterior es un veneno que no se ve ni se huele, y puede matar en minutos. " +
-  "Nunca los use dentro de una casa, garaje, sótano, cobertizo, carpa o tienda de campaña, caravana, coche o barco, ni siquiera con las puertas o ventanas abiertas: eso no es ventilación suficiente. " +
-  "Use el generador solo al aire libre, a al menos 6 metros (20 pies) de cualquier puerta, ventana o entrada de aire, con el escape apuntando lejos de los edificios. " +
-  "Nunca deje un coche ni otro motor encendido en un garaje, aunque la puerta esté abierta, y nunca caliente la casa con el horno o la estufa de gas. " +
-  "Tenga una alarma de CO a pilas, pero una alarma no hace seguro usar estos aparatos en espacios cerrados. " +
-  "Si alguien siente dolor de cabeza, mareo, debilidad, cansancio, náuseas, vómitos, dolor en el pecho o confusión, o se desmaya, saque a todos al aire libre de inmediato, llame a emergencias y no vuelva a entrar hasta que le digan que es seguro.";
+  "El monóxido de carbono (CO) de un generador, una parrilla de carbón o de gas, un hornillo o un farol de camping, o un calefactor a combustible que no haya sido instalado por un profesional con salida al exterior es un veneno que no se ve ni se huele, y puede matar en minutos. " +
+  "Nunca los use dentro de una casa, un garaje (cerrado o solo techado), un sótano, un cobertizo, una carpa o tienda de campaña, o una caravana o casa rodante, aunque las puertas o ventanas estén abiertas: eso no es ventilación suficiente. " +
+  "Use el generador solo al aire libre, como mínimo a 6 metros (20 pies) de cualquier puerta, ventana o entrada de aire, con el escape apuntando lejos de los edificios. " +
+  "Nunca deje un vehículo ni otro motor encendido en un garaje, aunque la puerta esté abierta, y nunca use un horno o una cocina de gas para calentar la casa. " +
+  "Tenga una alarma de CO a pilas, pero una alarma no hace que sea seguro usar estos aparatos en espacios cerrados. " +
+  "Si alguien tiene dolor de cabeza, mareo, debilidad, cansancio, náuseas, vómitos, dolor en el pecho o confusión, o se desmaya, saque a todos al aire libre de inmediato, llame a emergencias y no vuelva a entrar hasta que le digan que es seguro.";
 const CO_HAZARD_SOURCES_ES =
-  "Fuentes: CDC, guía sobre cortes de electricidad y monóxido de carbono; CPSC (EE. UU.), riesgos de los generadores portátiles; NHS, intoxicación por monóxido de carbono.";
-const ES_EMERGENCY = "En una emergencia, llama al número de emergencias local (911 en gran parte de América, 112 en Europa).";
+  "Fuentes: CDC, guía sobre cortes de electricidad y monóxido de carbono; CPSC (EE. UU.), riesgos de los generadores portátiles y de los generadores y herramientas con motor; NHS, intoxicación por monóxido de carbono.";
+/** The EN card's own emergency line, same numbers (emergencyLine(false)); "usted" like the card. */
+const ES_EMERGENCY = "En una emergencia, llame al número de emergencias local (911 en EE. UU., 112 en Europa).";
 
 /** "Posso / puedo …?": a request to do it, so the answer starts with No. Risk, outdoor or either/or wording, installed appliances: no bare No. */
 const ASK_PERMISSION_X = rx(
   `(?:^|[.?!¿]\\s*)(?:posso|podemos|puedo|podria|pode|poderia)${E} (?:ainda |so |apenas |seguro |solo |todavia )?(?:usar|ligar|acender|deixar|colocar|levar|cozinhar|esquentar|aquecer|operar|botar|pôr|por|utilizar|encender|prender|dejar|poner|llevar|cocinar|calentar|dormir)${E}` +
     `|${B}(?:e|es) (?:seguro|ok|okay|permitido|aceitavel|aceptable|bueno|tranquilo)${E}`
 );
-const NO_LEAD_PT = rx(`${B}(?:perigos[oa]|perigo|ruim|morrer|morre|morte|matar|mata|envenen\\w*|risco\\w*|mais seguro|inseguro|fora|ao ar livre|quintal|varanda|ou|em vez|nao|longe|instalad[oa]|exaustao|chamine|esquentador|caldeira)${E}`);
-const NO_LEAD_ES = rx(`${B}(?:peligros[oa]|peligro|malo|morir|muere|muerte|matar|mata|envenen\\w*|riesgo\\w*|mas seguro|inseguro|afuera|fuera|al aire libre|patio|terraza|jardin|o|en vez|no|lejos|instalad[oa]|conducto|chimenea|caldera)${E}`);
+const NO_LEAD_PT = rx(`${B}(?:perigos[oa]|perigo|ruim|morrer|morre|morte|matar|mata|envenen\\w*|risco\\w*|mais seguro|inseguro|fora|ao ar livre|quintal|varanda|frente|atras|ou|em vez|nao|longe|instalad[oa]|exaustao|chamine|esquentador|caldeira)${E}`);
+const NO_LEAD_ES = rx(`${B}(?:peligros[oa]|peligro|malo|morir|muere|muerte|matar|mata|envenen\\w*|riesgo\\w*|mas seguro|inseguro|afuera|fuera|al aire libre|patio|terraza|jardin|frente|detras|o|en vez|no|lejos|instalad[oa]|conducto|chimenea|caldera)${E}`);
 
 export function coHazardAnswer(query: string): string {
   const q = query.replace(/[’‘]/g, "'");
